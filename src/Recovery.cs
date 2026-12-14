@@ -14,6 +14,7 @@ namespace EseTriage {
         public bool Deep, Snapshot, Known;
         // Empty selection means batch mode. A GUI selection also pins the ESE database ID.
         public Dictionary<string,string> Selected=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public bool Analysis {get {return Mode=="analyze"||Mode=="parse";}}
         public bool Risky {get {return Mode=="lossy" || Mode=="repair";}}
         public static string Normalize(string path) {
             if(String.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose an input and a separate output folder.");
@@ -33,14 +34,14 @@ namespace EseTriage {
             }
         }
         public void Validate() {
-            if(!new[]{"scan","recover","lossy","repair"}.Contains(Mode)) throw new ArgumentException("Unknown mode.");
+            if(!new[]{"scan","recover","analyze","parse","lossy","repair"}.Contains(Mode)) throw new ArgumentException("Unknown mode.");
             Source=Normalize(Source);Output=Normalize(Output);
             CheckPath(Source);CheckPath(Output);
             bool single=File.Exists(Source);
             if(!single && !Directory.Exists(Source)) throw new IOException("Input unavailable: "+Source);
             if(Known && (single || Deep))throw new ArgumentException("Known locations requires a directory and cannot be combined with deep scanning.");
             if(Selected.Count>0) {
-                if(Mode!="recover")throw new ArgumentException("Use --select with soft recovery.");
+                if(Mode!="recover" && !Analysis)throw new ArgumentException("Use --select with recover, analyze or parse.");
                 var resolved=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 foreach(var entry in Selected) {
                     if(String.IsNullOrWhiteSpace(entry.Key))throw new ArgumentException("Empty selection.");
@@ -135,7 +136,7 @@ namespace EseTriage {
             }
         }
     }
-    public class Job {
+    public partial class Job {
         public Options Options;
         public Catalog Catalog=new Catalog();
         public List<Item> Results=new List<Item>();
@@ -143,7 +144,7 @@ namespace EseTriage {
         public ImageInfo Image=new ImageInfo();
         public Action<Finding> OnFinding;
         public string Root="", StartUtc, EndUtc, SnapshotId="", Machine=Environment.MachineName, Host=Environment.OSVersion.VersionString;
-        public string Version="1.1.1", EngineVersion;
+        public string Version="1.2.0", EngineVersion;
         public bool Cancelled;
         string snapshotRoot;
         string Original(string path) {
@@ -184,12 +185,26 @@ namespace EseTriage {
                     if(found==0)Catalog.Issues.Add("No known locations found. Select the Windows volume root or switch to a recursive scan.");
                 } else Catalog.Scan(source,Options.Deep,false,Options.Logs=="",Say,()=>Stop);
                 if(Options.Logs!="") Catalog.Scan(Options.Logs,false,true,true,Say,()=>Stop);
+                var pending=new HashSet<string>(Options.Selected.Keys,StringComparer.OrdinalIgnoreCase);
                 foreach(string path in Catalog.Sqlite) {
                     if(Stop)throw new OperationCanceledException();
-                    try{Record(Finding.Describe(path,null,Image));}
-                    catch(Exception ex){Catalog.Issues.Add(path+" | "+ex.Message);}
+                    try {
+                        var f=Finding.Describe(path,null,Image);
+                        if(Options.Analysis) {
+                            string expected;
+                            if(Options.Selected.Count>0 && !Options.Selected.TryGetValue(Original(path),out expected))
+                                f.Status="Not selected";
+                            else if(Options.Selected.TryGetValue(Original(path),out expected) && expected!="" && expected!="SQLite")
+                                f.Status="Changed";
+                            else {
+                                pending.Remove(Original(path));
+                                f.ItemId="S"+(Analyses.Count+1).ToString("D4");
+                                Analyze(f,null);
+                            }
+                        }
+                        Record(f);
+                    } catch(Exception ex){Catalog.Issues.Add(path+" | "+ex.Message);}
                 }
-                var pending=new HashSet<string>(Options.Selected.Keys,StringComparer.OrdinalIgnoreCase);
                 foreach(var pair in Catalog.Databases) {
                     if(Stop) throw new OperationCanceledException();
                     string original=Original(pair.Key);
@@ -213,11 +228,12 @@ namespace EseTriage {
                     catch(Exception e) {item.Status="Failed";item.Note=e.Message;item.Passed=false;}
                     finally {Finish(item);}
                     f.ItemId=item.Work; f.Status=item.Status;f.Detail=item.Note;f.AddLogs(item.Stream);
+                    if(Options.Analysis)Analyze(f,item);
                     Record(f);
                     Say(item.Work+"  |  "+item.Status+"  |  "+item.Note);
                     File.AppendAllText(Path.Combine(Root,"activity.txt"),Now()+" "+item.Work+" "+item.Status+" "+item.Source+"\r\n");
                 }
-                foreach(var path in pending)Catalog.Issues.Add("Selected ESE database not found: "+path);
+                foreach(var path in pending)Catalog.Issues.Add("Selected database missing or changed: "+path);
             } catch(OperationCanceledException){Cancelled=true;Say("Stopped. Partial results retained.");}
               catch(Exception ex){Catalog.Issues.Add("Run failed: "+ex.Message);Say(ex.Message);}
             finally {
@@ -226,14 +242,16 @@ namespace EseTriage {
                     for(int i=0;i<Catalog.Issues.Count;i++)Catalog.Issues[i]=Original(Catalog.Issues[i]);
                 }
                 if(snapshot!=null) try{snapshot.Dispose();}catch(Exception e){Catalog.Issues.Add("Snapshot cleanup: "+e.Message);Say(e.Message);}
+                CleanupReader();
                 EndUtc=Now();Reports.Save(this);
             }
             Say("SQLite detections  |  "+Catalog.Sqlite.Count);
             Say(String.Format("{0} ESE database(s)  |  {1} passed  |  {2} scan issues",Results.Count,Results.Count(x=>x.Passed),Catalog.Issues.Count));
             if(Catalog.Issues.Count>0) Say(Catalog.Issues.First());
             Say("Report  |  "+Path.Combine(Root,"report.html"));
-            bool empty=Options.Mode=="scan"?Findings.Count==0:Results.Count==0;
-            return Cancelled?3:empty||Results.Any(r=>!r.Passed)||Catalog.Issues.Count>0?2:0;
+            if(Options.Analysis)Say("Analysis  |  "+Path.Combine(Root,"analysis.txt"));
+            bool empty=Options.Analysis?Analyses.Count==0:Options.Mode=="scan"?Findings.Count==0:Results.Count==0;
+            return Cancelled?3:empty||Analyses.Any(a=>a.Status!="Parsed")||Results.Any(r=>!r.Passed)||Catalog.Issues.Count>0?2:0;
         }
         void Record(Finding f) {
             f.Source=Original(f.Source);
@@ -262,6 +280,9 @@ namespace EseTriage {
             if(hc==null || hc.State!=h.State || hc.DatabaseId!=h.DatabaseId || hc.Signature!=h.Signature ||
                 hc.Min!=h.Min || hc.Max!=h.Max || hc.Page!=h.Page || hc.Valid!=h.Valid)
                 throw new IOException("Header changed after discovery. Acquire a consistent snapshot.");
+            if(Options.Mode=="parse" && h.Valid) {
+                x.Passed=true;x.Status="Read-only copy";x.Note="No log replay. Database state unchanged.";return;
+            }
             if(!h.Valid || (h.State=="Clean Shutdown" && plan.Problem!="") || (plan.Problem!="" && Options.Mode!="repair" && !(Options.Mode=="lossy"&&plan.AllowLossy))) {
                 x.Status="Blocked";x.Note=plan.Problem;return;
             }
@@ -307,8 +328,8 @@ namespace EseTriage {
                     a.WorkAfter=File.Exists(path)?Artifact.Hash(path):"Absent after engine run";
                     if(a==x.Files[0]) {
                         x.After=Header.Inspect(path);
-                        if(x.Passed && (x.After==null||!x.After.Valid||x.After.State!="Clean Shutdown"||
-                          (x.Status=="Already clean" && a.WorkAfter!=a.SHA256))) throw new IOException("Final database verification failed.");
+                        if(x.Passed && (x.After==null||!x.After.Valid||(Options.Mode!="parse" && x.After.State!="Clean Shutdown")||
+                          ((x.Status=="Already clean" || Options.Mode=="parse") && a.WorkAfter!=a.SHA256))) throw new IOException("Final database verification failed.");
                     }
                     a.SourceAfter=Artifact.Hash(a.Source);
                     if(a.SHA256!=a.SourceAfter) throw new IOException("Source changed. Reacquire from a snapshot.");

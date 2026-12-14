@@ -14,7 +14,7 @@ namespace EseTriage {
         CheckBox vss;
         ComboBox scope;
         ListView grid;
-        Button chosen,all;
+        Button chosen,analyze,all;
         Label counts,image;
         TabControl tabs;
         TextBox detail;
@@ -54,7 +54,7 @@ namespace EseTriage {
             });
             browse.Anchor=AnchorStyles.Top|AnchorStyles.Right;
             if(file)ActionAt(inputs,"File…",660,y,82,()=>{
-                using(var d=new OpenFileDialog{Title="Choose one ESE database",Filter="All files|*.*"}){
+                using(var d=new OpenFileDialog{Title="Choose one ESE or SQLite database",Filter="All files|*.*"}){
                     if(d.ShowDialog(this)==DialogResult.OK)entry.Text=d.FileName;
                 }
             }).Anchor=browse.Anchor;
@@ -87,7 +87,7 @@ namespace EseTriage {
             caseId=Add(inputs,new TextBox(),150,143,224,27);
             TextAt(inputs,"Operation",395,141,95,30,9.5f,Navy,true);
             mode=Add(inputs,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},492,143,348,27);mode.Anchor=Wide;
-            mode.Items.AddRange(new[]{"Soft recovery","Inventory only","Lossy recovery  /  single file","Hard repair  /  single file"});
+            mode.Items.AddRange(new[]{"Soft recovery","Inventory only","Lossy recovery  /  single file","Hard repair  /  single file","Analyze  /  soft recovery + parse","Parse copies  /  no ESE replay"});
             TextAt(inputs,"Scan scope",20,177,125,31,9.5f,Navy,true);
             scope=Add(inputs,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},150,180,224,27);
             scope.Items.AddRange(new[]{"Common file types","Known locations (root)","Every file signature"});scope.SelectedIndex=0;
@@ -95,12 +95,14 @@ namespace EseTriage {
             var hint=Add(inputs,new Panel{BackColor=Color.FromArgb(234,246,244)},20,212,820,42);hint.Anchor=Wide;
             explain=TextAt(hint,"",10,1,800,40,9.2f,Green);explain.Anchor=Wide;
             mode.SelectedIndexChanged+=(s,e)=>{
-                explain.ForeColor=mode.SelectedIndex<2?Green:Color.Maroon;
+                explain.ForeColor=mode.SelectedIndex!=2 && mode.SelectedIndex!=3?Green:Color.Maroon;
                 explain.Text=new[]{
                     "Process all discovered ESE files on copies. For selective recovery, start with Inventory only. SQLite is detected separately.",
-                    "Choose a source and separate output. Leave Log override blank for automatic matching. Scan, then check the ESE files to recover.",
+                    "Choose a source and separate output. Leave Log override blank for automatic matching. Check files to recover or analyze.",
                     "May discard committed data. Only available for a single dirty database with matching logs. Review the original soft recovery result first.",
-                    "Last resort. Hard repair can discard records and rebuild internal structures. Choose a single database and keep the original evidence."
+                    "Last resort. Hard repair can discard records and rebuild internal structures. Choose a single database and keep the original evidence.",
+                    "Recover ESE copies when needed, then export records from clean ESE and SQLite copies as CSV and text.",
+                    "Read verified ESE and SQLite copies directly. Dirty ESE databases may have missing or inconsistent records."
                 }[mode.SelectedIndex];
                 if(start!=null)start.Text=mode.SelectedIndex==1?"Scan":"Run operation";
             };mode.SelectedIndex=1;
@@ -127,19 +129,20 @@ namespace EseTriage {
                     (f.Detail==""?"":Environment.NewLine+f.Detail);
             };
             grid.ItemCheck+=(s,e)=>{
-                if(e.NewValue==CheckState.Checked && (!selectable || !((Finding)grid.Items[e.Index].Tag).Eligible))e.NewValue=CheckState.Unchecked;
+                if(e.NewValue==CheckState.Checked && (!selectable || !CanAnalyze((Finding)grid.Items[e.Index].Tag)))e.NewValue=CheckState.Unchecked;
                 if(IsHandleCreated)BeginInvoke(new Action(RefreshSelection));
             };
             activity=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,
                 ForeColor=Navy,BorderStyle=BorderStyle.None,Font=new Font("Consolas",9.5f),Dock=DockStyle.Fill};
             logTab.Controls.Add(activity);
             all=ActionAt(this,"Check ready",24,656,128,()=>{
-                bool check=grid.CheckedItems.Count<readyCount;
-                foreach(ListViewItem r in grid.Items)if(((Finding)r.Tag).Eligible)r.Checked=check;
+                bool check=grid.CheckedItems.Count<readyCount+sqliteCount;
+                foreach(ListViewItem r in grid.Items)if(CanAnalyze((Finding)r.Tag))r.Checked=check;
             });
             chosen=ActionAt(this,"Recover checked",161,656,187,()=>Begin(true),true);
-            all.Anchor=chosen.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
-            all.Enabled=chosen.Enabled=false;
+            analyze=ActionAt(this,"Analyze checked",357,656,182,()=>Begin(true,true));
+            analyze.Anchor=all.Anchor=chosen.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
+            analyze.Enabled=all.Enabled=chosen.Enabled=false;
             folder=ActionAt(this,"Open case folder",556,656,159,()=>Open(last));
             report=ActionAt(this,"View report",725,656,159,()=>Open(Path.Combine(last,"report.html")));
             folder.Anchor=report.Anchor=AnchorStyles.Right|AnchorStyles.Bottom;
@@ -164,11 +167,13 @@ namespace EseTriage {
             foreach(ListViewItem item in grid.CheckedItems.Cast<ListViewItem>().ToArray())item.Checked=false;
             RefreshSelection();state.Text="Settings changed. Scan again to select files.";
         }
+        static bool CanAnalyze(Finding f){return f.Eligible||f.Family=="SQLite";}
         void RefreshSelection() {
             int count=grid.CheckedItems.Count;
-            all.Enabled=selectable && readyCount>0;
-            chosen.Enabled=selectable && count>0;
-            all.Text=count>0 && count==readyCount?"Clear checks":"Check ready";
+            all.Enabled=selectable && readyCount+sqliteCount>0;
+            analyze.Enabled=selectable && count>0;
+            chosen.Enabled=analyze.Enabled && grid.CheckedItems.Cast<ListViewItem>().All(r=>((Finding)r.Tag).Eligible);
+            all.Text=count>0 && count==readyCount+sqliteCount?"Clear checks":"Check ready";
             chosen.Text="Recover checked"+(count>0?" ("+count+")":"");
         }
         void Display(Finding f) {
@@ -177,7 +182,7 @@ namespace EseTriage {
             if(f.Eligible)readyCount++;
             bool recovered=f.Status=="Recovered"||f.Status=="Already clean";
             if(recovered)recoveredCount++;
-            bool warning=!f.Eligible && !recovered && f.Family=="ESE" && f.Status!="Not selected";
+            bool warning=!f.Eligible && !recovered && f.Status!="Detection only" && f.Status!="Parsed" && f.Status!="Not selected";
             if(warning)reviewCount++;
             counts.Text=String.Format("ESE   {0}        SQLite   {1}        Ready   {2}        Verified clean   {3}        Review   {4}",
                 eseCount,sqliteCount,readyCount,recoveredCount,reviewCount);
@@ -185,20 +190,20 @@ namespace EseTriage {
         void AddRow(Finding f) {
             var row=new ListViewItem(new[]{f.Kind,f.Family,f.Status,f.Profile,Path.GetFileName(f.Source),f.State,f.Sid,f.Source});
             row.Tag=f;row.ToolTipText=f.Source+Environment.NewLine+f.Detail;
-            row.ForeColor=f.Eligible||f.Status=="Recovered"||f.Status=="Already clean"?Green:
-                f.Family=="SQLite"||f.Status=="Not selected"?Gray:Color.Maroon;
+            row.ForeColor=f.Status=="Parsed"||f.Eligible||f.Status=="Recovered"||f.Status=="Already clean"?Green:
+                f.Status=="Detection only"||f.Status=="Not selected"?Gray:Color.Maroon;
             grid.Items.Add(row);
         }
-        async void Begin(bool selected) {
+        async void Begin(bool selected,bool parseRecords=false) {
             var opts=new Options{Source=source.Text.Trim().Trim('"'),Output=output.Text.Trim().Trim('"'),Logs=logs.Text.Trim().Trim('"'),
-                CaseId=caseId.Text.Trim(),Mode=new[]{"recover","scan","lossy","repair"}[mode.SelectedIndex],Deep=scope.SelectedIndex==2,Known=scope.SelectedIndex==1,Snapshot=vss.Checked};
+                CaseId=caseId.Text.Trim(),Mode=new[]{"recover","scan","lossy","repair","analyze","parse"}[mode.SelectedIndex],Deep=scope.SelectedIndex==2,Known=scope.SelectedIndex==1,Snapshot=vss.Checked};
             if(selected) {
                 if(!selectable || grid.CheckedItems.Count==0)return;
-                opts.Mode="recover";
+                opts.Mode=parseRecords?"analyze":"recover";
                 foreach(ListViewItem r in grid.CheckedItems) {
                     var f=(Finding)r.Tag;
-                    if(!f.Eligible)return;
-                    opts.Selected[f.Source]=f.DatabaseId;
+                    if(parseRecords?!CanAnalyze(f):!f.Eligible)return;
+                    opts.Selected[f.Source]=f.Family=="SQLite"?"SQLite":f.DatabaseId;
                 }
             }
             if(opts.Risky) {
@@ -209,7 +214,7 @@ namespace EseTriage {
             if(opts.Snapshot && MessageBox.Show(this,"Create and remove a VSS snapshot? This changes the live Windows host. Never select this on a mounted evidence image.",
                 "Live acquisition",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             try {opts.Validate();}catch(Exception ex){state.Text=ex.Message;LogLine(ex.Message);tabs.SelectedIndex=1;return;}
-            inputs.Enabled=start.Enabled=folder.Enabled=report.Enabled=selectable=chosen.Enabled=all.Enabled=false;stop.Enabled=true;
+            inputs.Enabled=start.Enabled=folder.Enabled=report.Enabled=selectable=chosen.Enabled=analyze.Enabled=all.Enabled=false;stop.Enabled=true;
             grid.Items.Clear();detail.Text="";tabs.SelectedIndex=1;
             eseCount=sqliteCount=readyCount=recoveredCount=reviewCount=0;counts.Text="Scanning source…";
             image.Text="IMAGE OS   /   Checking evidence";

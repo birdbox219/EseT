@@ -13,3 +13,4 @@ obj/
 *.db
 *.dmp
 ESE-*/
+parser/target/

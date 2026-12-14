@@ -6,7 +6,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 
 namespace EseTriage {
-    static class Reports {
+    static partial class Reports {
         static string H(object x){return WebUtility.HtmlEncode(Convert.ToString(x));}
         static string Field(object x) {
             string s=Convert.ToString(x)??"";
@@ -42,7 +42,7 @@ namespace EseTriage {
                 foreach(var f in found) {
                     Row(table,j.Options.CaseId,f.Source,f.Family,f.Kind,f.Bytes,f.State,f.Status,f.ItemId,f.Profile,f.Sid,f.Association,
                         j.Image.Windows,f.Description,f.Parser,String.Join(" | ",f.Sidecars),f.Detail);
-                    if(f.ItemId!="")continue;
+                    if(f.ItemId!="" && f.Family=="ESE")continue;
                     b.Append("<article><h2>"+H(f.Kind)+" &nbsp; / &nbsp; "+H(f.Status)+"</h2><dl>");
                     Pair(b,"Source",f.Source);Pair(b,"Format",f.Family+" · "+f.State);Describe(b,f);
                     if(f.Sidecars.Count>0)Pair(b,"Sidecars",String.Join(" · ",f.Sidecars));
@@ -56,11 +56,12 @@ namespace EseTriage {
         }
         public static void Save(Job j) {
             var opts=j.Options;
+            if(opts.Analysis)AnalysisReport(j);
             var json=new JavaScriptSerializer{MaxJsonLength=Int32.MaxValue};
             File.WriteAllText(Path.Combine(j.Root,"manifest.json"),json.Serialize(new {
                 j.Version,j.EngineVersion,j.Machine,j.Host,j.StartUtc,j.EndUtc,j.SnapshotId,j.Cancelled,
                 opts.Source,opts.Logs,opts.CaseId,opts.Mode,opts.Snapshot,opts.Deep,opts.Known,opts.Selected,j.Image,j.Findings,j.Catalog.Visited,
-                j.Catalog.SkippedLinks,j.Catalog.Issues,j.Results
+                j.Catalog.SkippedLinks,j.Catalog.Issues,j.Results,j.Analyses
             }),new UTF8Encoding(false));
             var b=new StringBuilder(@"<!doctype html><html lang='en'><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=""default-src 'none'; style-src 'unsafe-inline'"">
@@ -82,12 +83,16 @@ td,th{padding:7px;text-align:left;border-top:1px solid #dde5ec}td{font:12px Cons
             Pair(b,"Scope",(opts.Known?"Known locations":opts.Deep?"All file signatures":"Common extensions")+" · "+j.Catalog.Visited+" files · "+j.Catalog.SkippedLinks+" skipped links");
             if(opts.Snapshot)Pair(b,"Temporary VSS ID",j.SnapshotId);
             b.Append("</dl><p>"+(opts.Mode=="scan"?"Inventory only. No file copies, full hashes or engine validation.":"Clean Shutdown describes the ESE header. It does not establish record completeness or factual accuracy.")+"</p></article>");
+            if(opts.Analysis)b.Append("<article><h2>Record exports</h2><p>See analysis.txt, analysis.csv and unified-timeline.csv for parsed records, warnings and errors. ESE verification and parsing are separate checks.</p></article>");
             Triage(j,b);
             var info=j.Findings.Where(f=>f.ItemId!="").ToDictionary(f=>f.ItemId);
             using(var csv=new StreamWriter(Path.Combine(j.Root,"databases.csv"),false,Encoding.UTF8))
             using(var files=new StreamWriter(Path.Combine(j.Root,"hashes.csv"),false,Encoding.UTF8)) {
                 Row(csv,"Case","Mode","Item","Source","Format","Windows","PageBytes","Before","MinGen","MaxGen","Prefix","Generations","After","Result","Details","StartUTC","EndUTC");
                 Row(files,"Item","Source","Bytes","ModifiedUTC","SourceSHA256","SourceAfterSHA256","WorkAfterSHA256");
+                foreach(var analysis in j.Analyses)
+                    foreach(var file in analysis.SQLiteFiles)
+                        Row(files,analysis.Item,file.Source,file.Bytes,file.ModifiedUtc,file.SHA256,file.SourceAfter,file.WorkAfter);
                 foreach(var x in j.Results) {
                     var h=x.Before;var p=x.Stream??new Plan();
                     string after=x.After==null?"":x.After.State;
@@ -117,7 +122,7 @@ td,th{padding:7px;text-align:left;border-top:1px solid #dde5ec}td{font:12px Cons
             File.WriteAllText(Path.Combine(j.Root,"report.html"),b.Append("</main></html>").ToString(),new UTF8Encoding(false));
             using(var sums=new StreamWriter(Path.Combine(j.Root,"SHA256SUMS.txt"),false,Encoding.ASCII))
                 foreach(string f in new[]{"manifest.json","report.html","databases.csv","hashes.csv","artifacts.csv","timeline.csv","activity.txt"}
-                    .Concat(j.Results.Select(r=>Path.Combine(r.Work,"engine.txt"))).Where(f=>File.Exists(Path.Combine(j.Root,f))))
+                    .Concat(Exports(j)).Concat(j.Results.Select(r=>Path.Combine(r.Work,"engine.txt"))).Where(f=>File.Exists(Path.Combine(j.Root,f))))
                     sums.WriteLine(Artifact.Hash(Path.Combine(j.Root,f))+"  "+f);
         }
     }

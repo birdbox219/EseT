@@ -5,28 +5,32 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 [assembly: AssemblyTitle("EseTriage")]
 [assembly: AssemblyDescription("Forensic ESE discovery and working-copy recovery")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace EseTriage {
     class Program {
         [DllImport("kernel32.dll")] static extern bool FreeConsole();
-        public const string Help=@"EseTriage 1.1.1   |   Windows ESE examination
+        public const string Help=@"EseTriage 1.2.0   |   Windows ESE examination
 Double-click the EXE for the GUI. In a shell use
   EseTriage.exe scan    --source PATH --out DIRECTORY [options]
   EseTriage.exe recover --source PATH --out DIRECTORY [options]
+  EseTriage.exe analyze --source PATH --out DIRECTORY [options]
+  EseTriage.exe parse   --source PATH --out DIRECTORY [options]
   EseTriage.exe lossy   --source FILE --out DIRECTORY --confirm ACCEPT-DATA-LOSS
   EseTriage.exe repair  --source FILE --out DIRECTORY --confirm ACCEPT-DATA-LOSS
 
   --case ID       Reference for the reports
   --logs DIR      Use only this flat folder of transaction logs
   --known         Scan standard folders under a Windows volume root
-  --select FILE   Recover only this ESE file under the source. Repeat as needed.
+  --select FILE   Select a file for recover, analyze or parse. Repeat as needed.
   --deep          Probe every file signature, including unusual extensions
   --vss           Live local volume only. Creates and removes a VSS snapshot.
                   Requires administrator rights. Do not use on evidence mounts.
   scan            Inspect headers only, without hashing or copying files
   recover         Hash, copy and perform non-lossy replay when checks pass
+  analyze         Soft recovery then read clean ESE copies, also read SQLite + WAL
+  parse           Read copies without ESE replay. Dirty results need review.
   lossy / repair  Single-file derivatives only. May discard data.
 Exit codes  0 passed   1 invalid or fatal   2 review needed   3 stopped";
         internal static Options Parse(string[] args) {

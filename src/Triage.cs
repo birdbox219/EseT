@@ -58,7 +58,8 @@ namespace EseTriage {
                 case "current.mdb":case "systemidentity.mdb":Set("User Access Logging","Windows Server role usage and client references.","SumECmd or "+ese);break;
                 case "secedit.sdb":Set("Security configuration","Local security configuration and policy metadata.",ese);break;
                 default:
-                    if(full.Contains(@"\logfiles\sum\"))Set("User Access Logging","Server access and role usage candidates.",ese);
+                    Guid yearId;
+                    if(full.Contains(@"\logfiles\sum\") || (name.EndsWith(".mdb") && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name),"B",out yearId)))Set("User Access Logging","Server access and role usage candidates.",ese);
                     else Set("Other ESE","Inspect table names and schema to identify the application.",ese);
                     break;
             }

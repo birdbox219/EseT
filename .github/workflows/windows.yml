@@ -34,6 +34,7 @@ jobs:
             bin/EseTriage.exe
             bin/SHA256SUMS.txt
             README.md
+            THIRD_PARTY_NOTICES.txt
   release:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: verify
@@ -61,7 +62,7 @@ jobs:
           cp bin/EseTriage.exe .
           tr -d '\r' < bin/SHA256SUMS.txt > CHECKSUM.txt
           sha256sum -c CHECKSUM.txt
-          zip -q -X "$prefix-portable.zip" EseTriage.exe README.md CHECKSUM.txt
+          zip -q -X "$prefix-portable.zip" EseTriage.exe README.md THIRD_PARTY_NOTICES.txt CHECKSUM.txt
           git -C .. archive --prefix="$prefix/" -o "bundle/$prefix-source.zip" "$GITHUB_SHA"
           unzip -t "$prefix-source.zip"
           unzip -t "$prefix-portable.zip"

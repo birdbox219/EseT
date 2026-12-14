@@ -1,0 +1,23 @@
+[package]
+name = "esetriage-reader"
+version = "1.2.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1
+
+[dependencies]
+common = {package="sootmark-common", version="=0.3.7"}
+ese = {package="sootmark-ese", version="=0.1.1"}
+sqlite = {package="sootmark-sqlite", version="=0.2.0"}
+search = {package="sootmark-search", version="=0.2.0"}
+srum = {package="sootmark-srum", version="=0.1.0"}
+ual = {package="sootmark-ual", version="=0.1.0"}
+bits = {package="sootmark-bits", version="=0.1.0"}
+filehistory = {package="sootmark-filehistory", version="=0.1.0"}
+notifications = {package="sootmark-notifications", version="=0.1.0"}
+wintimeline = {package="sootmark-wintimeline", version="=0.1.0"}
+browser = {package="sootmark-browser", version="=0.7.0"}

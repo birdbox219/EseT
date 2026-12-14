@@ -8,10 +8,16 @@ function Invoke-Checked($Program,[string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program exited $LASTEXITCODE" }
 }
-Invoke-Checked $csc @('/nologo','/optimize+','/target:exe','/platform:anycpu','/win32manifest:src\app.manifest','/out:bin\EseTriage.exe','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Management.dll','/r:System.Web.Extensions.dll','src\*.cs')
+$previousFlags=$env:RUSTFLAGS
+try {
+    $env:RUSTFLAGS='-C target-feature=+crt-static'
+    Invoke-Checked 'cargo' @('build','--release','--locked','--manifest-path','parser\Cargo.toml','--target','x86_64-pc-windows-msvc')
+} finally { $env:RUSTFLAGS=$previousFlags }
+Invoke-Checked $csc @('/nologo','/optimize+','/resource:parser\target\x86_64-pc-windows-msvc\release\esetriage-reader.exe,EseTriage.Reader','/resource:THIRD_PARTY_NOTICES.txt,EseTriage.Notices','/target:exe','/platform:anycpu','/win32manifest:src\app.manifest','/out:bin\EseTriage.exe','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Management.dll','/r:System.Web.Extensions.dll','src\*.cs')
 $hash = (Get-FileHash bin\EseTriage.exe -Algorithm SHA256).Hash
 "$hash  EseTriage.exe" | Set-Content -Encoding ASCII bin\SHA256SUMS.txt
 if (!$Test) { return }
+Invoke-Checked 'python' @('tests/analysis.py')
 Invoke-Checked $csc @('/nologo','/out:bin\Tests.exe','/r:bin\EseTriage.exe','tests\Tests.cs')
 Invoke-Checked '.\bin\Tests.exe' @()
 Invoke-Checked $csc @('/nologo','/out:bin\Native.exe','tests\Native.cs')
@@ -47,11 +53,15 @@ try {
         if (Get-CimInstance Win32_ShadowCopy | Where-Object ID -eq $snap.SnapshotId) { throw 'VSS was not cleaned up' }
         Write-Host 'PASS live VSS acquisition, replay, path mapping and snapshot removal'
     }
-    Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',$out,'--case','Native ESE integration')
+    Invoke-Checked '.\bin\EseTriage.exe' @('analyze','--source',$src,'--out',$out,'--case','Native ESE integration')
     if ($before -ne (Get-Digests)) { throw 'Evidence changed' }
     $case = (Get-ChildItem $out -Directory | Select-Object -First 1).FullName
     $record=(Get-Content -Raw (Join-Path $case 'manifest.json') | ConvertFrom-Json).Results[0]
     if ($record.Status -ne 'Recovered' -or $record.Before.State -ne 'Dirty Shutdown' -or $record.After.State -ne 'Clean Shutdown' -or $record.Stream.Prefix -ne 'MSS') { throw 'Unexpected recovery result' }
+    $schema = Import-Csv (Join-Path $case '0001\parsed\Schema.csv')
+    $marker = ($schema | Where-Object Table -eq 'CommittedMarker').Dataset
+    if (!$marker -or (Import-Csv (Join-Path $case "0001\parsed\$marker.csv") | Measure-Object).Count -ne 1400) { throw 'Missing parser rows after replay' }
+    Write-Host 'PASS 1400 parsed rows after ESE recovery'
     Copy-Item (Join-Path $case '0001\work\Test.edb') $check
     Invoke-Checked '.\bin\Native.exe' @($check,'verify')
     Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',(Join-Path $case '0001\work\Test.edb'),'--out',(Join-Path $dir 'clean'))
