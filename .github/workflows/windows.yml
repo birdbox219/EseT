@@ -2,6 +2,7 @@ name: Windows verification
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,3 +34,38 @@ jobs:
             bin/EseTriage.exe
             bin/SHA256SUMS.txt
             README.md
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: EseTriage-windows-2025
+          path: bundle
+      - name: Verify and publish the tested executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          prefix="EseTriage-${GITHUB_REF_NAME#v}"
+          diff --strip-trailing-cr README.md bundle/README.md
+          cd bundle
+          cp bin/EseTriage.exe .
+          tr -d '\r' < bin/SHA256SUMS.txt > CHECKSUM.txt
+          sha256sum -c CHECKSUM.txt
+          zip -q -X "$prefix-portable.zip" EseTriage.exe README.md CHECKSUM.txt
+          git -C .. archive --prefix="$prefix/" -o "bundle/$prefix-source.zip" "$GITHUB_SHA"
+          unzip -t "$prefix-source.zip"
+          unzip -t "$prefix-portable.zip"
+          sha256sum EseTriage.exe "$prefix-portable.zip" "$prefix-source.zip" | tee SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "EseTriage ${GITHUB_REF_NAME#v}" --notes-file ../.github/release-notes.md \
+            EseTriage.exe "$prefix-portable.zip" "$prefix-source.zip" SHA256SUMS.txt
