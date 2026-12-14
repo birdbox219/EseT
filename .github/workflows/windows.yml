@@ -1,0 +1,32 @@
+name: Windows verification
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check native tool availability
+        shell: powershell
+        run: |
+          Get-Item "$env:SystemRoot\System32\esentutl.exe", "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -ErrorAction Stop
+      - name: Build, run unit tests and exercise native ESE
+        if: hashFiles('build.ps1') != ''
+        shell: powershell
+        run: .\build.ps1 -Test
+      - name: Save verified portable program
+        if: success() && hashFiles('bin/EseTriage.exe') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: EseTriage-Windows
+          path: |
+            bin/EseTriage.exe
+            bin/SHA256SUMS.txt
+            README.md

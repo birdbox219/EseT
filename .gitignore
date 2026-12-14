@@ -1,0 +1,15 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.edb
+*.dat
+*.log
+*.jrs
+*.chk
+*.jtx
+*.jcp
+*.db
+*.dmp
+ESE-*/
