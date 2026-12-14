@@ -143,7 +143,7 @@ namespace EseTriage {
         public ImageInfo Image=new ImageInfo();
         public Action<Finding> OnFinding;
         public string Root="", StartUtc, EndUtc, SnapshotId="", Machine=Environment.MachineName, Host=Environment.OSVersion.VersionString;
-        public string Version="1.1.0", EngineVersion;
+        public string Version="1.1.1", EngineVersion;
         public bool Cancelled;
         string snapshotRoot;
         string Original(string path) {

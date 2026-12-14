@@ -65,7 +65,7 @@ Known-location mode checks standard directory patterns without crawling the rest
 
 Select the drive root or an extracted Windows tree containing **Windows/System32/config/SOFTWARE**. EseTriage reads CurrentVersion and ProfileList from the offline hive without registering it, replaying hive logs or consulting the examiner's registry. The display uses ProductName and build metadata, correcting a Windows 10 product label for client builds 22000 and above. The original product string is retained in the manifest. Hive sequence mismatches are reported. A missing, unreadable or incomplete hive may leave the version unknown. The ESE header's recorded OS is separate from the detected image version.
 
-SID associations match the database's volume-relative profile path to one ProfileList entry. This is a path correlation. It cannot establish who performed an action, especially with relocated profiles or multiple volumes. Ambiguities leave the SID blank. Folder-only attribution is labeled separately.
+SID associations match the database's volume-relative profile path to one ProfileList entry. This is a path correlation. It cannot establish who performed an action, especially with relocated profiles or multiple volumes. Ambiguities leave the SID blank. Folder-only attribution is labeled separately and uses only paths below the chosen root. Select the volume root for full context. Direct file selection intentionally leaves profile details blank.
 
 ### SQLite and timeline scope
 

@@ -152,8 +152,11 @@ namespace EseTriage {
         }
         internal void Associate(string path,Finding f) {
             string relative=path.Substring(Root.Length).Replace('/','\\').TrimStart('\\');
-            // A directly selected file or subfolder may still show the profile in its supplied path.
-            var parts=(HivePath==""?path.Replace('/','\\'):relative).Split('\\');
+            // Never attribute a file to a profile above the selected evidence root.
+            string rootName=Path.GetFileName(Root);
+            bool profilesRoot=String.Equals(rootName,"Users",StringComparison.OrdinalIgnoreCase) ||
+                              String.Equals(rootName,"Documents and Settings",StringComparison.OrdinalIgnoreCase);
+            var parts=(profilesRoot?rootName+"\\"+relative:relative).Split('\\');
             int i=Array.FindIndex(parts,x=>x.Equals("Users",StringComparison.OrdinalIgnoreCase)||
                                             x.Equals("Documents and Settings",StringComparison.OrdinalIgnoreCase));
             if(i>=0 && i+2<parts.Length)f.Profile=parts[i+1];

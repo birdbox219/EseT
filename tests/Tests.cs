@@ -92,7 +92,7 @@ class Tests {
         Assert(Plan.Match(header,new[]{l},src).Checkpoint=="","unrelated checkpoint excluded");
         U(bytes,20,55);File.WriteAllBytes(cp,bytes);
         Assert(Plan.Match(header,new[]{l},src).Checkpoint==cp,"matching checkpoint");
-        var evidence=Path.Combine(root,"image");
+        var evidence=Path.Combine(root,"Users","Examiner","image");
         var web=Path.Combine(evidence,"Users","Lab","AppData","Local","Microsoft","Windows","WebCache");
         var sru=Path.Combine(evidence,"Windows","System32","sru");
         var moz=Path.Combine(evidence,"Users","Lab","AppData","Roaming","Mozilla","Firefox","Profiles","a.default");
@@ -132,7 +132,10 @@ class Tests {
         var broken=ImageInfo.Inspect(evidence);
         Assert(broken.Windows=="Unknown" && broken.Note.Length>0,"malformed hive handled");
         var one=new Job(new Options{Source=places,Output=dest,Mode="scan"},engine,s=>{});
-        Assert(one.Run()==0 && one.Findings.Single().Profile=="Lab" && one.Findings.Single().Sid=="","direct file retains folder context without guessing SID");
+        Assert(one.Run()==0 && one.Findings.Single().Profile=="" && one.Findings.Single().Sid=="","direct files never inherit examiner profile paths");
+        var users=new Job(new Options{Source=Path.Combine(evidence,"Users"),Output=dest,Mode="scan"},engine,s=>{});
+        Assert(users.Run()==0 && users.Findings.All(f=>f.Profile=="Lab"),"Users-root scan ignores the outer examiner path");
+        Assert(inventory.Findings.Single(f=>f.Kind=="SRUM").Profile=="","system artifact has no examiner profile");
         Console.WriteLine(n+" checks passed");
         Directory.Delete(root,true);
     }
