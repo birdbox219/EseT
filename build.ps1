@@ -1,4 +1,4 @@
-param([switch]$Test)
+param([switch]$Test,[switch]$TestVss)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -8,13 +8,14 @@ function Invoke-Checked($Program,[string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program exited $LASTEXITCODE" }
 }
-Invoke-Checked $csc @('/nologo','/optimize+','/target:exe','/platform:anycpu','/out:bin\EseTriage.exe','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Management.dll','/r:System.Web.Extensions.dll','src\*.cs')
+Invoke-Checked $csc @('/nologo','/optimize+','/target:exe','/platform:anycpu','/win32manifest:src\app.manifest','/out:bin\EseTriage.exe','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Management.dll','/r:System.Web.Extensions.dll','src\*.cs')
 $hash = (Get-FileHash bin\EseTriage.exe -Algorithm SHA256).Hash
 "$hash  EseTriage.exe" | Set-Content -Encoding ASCII bin\SHA256SUMS.txt
 if (!$Test) { return }
 Invoke-Checked $csc @('/nologo','/out:bin\Tests.exe','/r:bin\EseTriage.exe','tests\Tests.cs')
 Invoke-Checked '.\bin\Tests.exe' @()
 Invoke-Checked $csc @('/nologo','/out:bin\Native.exe','tests\Native.cs')
+Invoke-Checked $csc @('/nologo','/out:bin\Gui.exe','/r:bin\EseTriage.exe','/r:System.Windows.Forms.dll','tests\Gui.cs')
 $dir = Join-Path $env:TEMP ('EseTest-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 $src = Join-Path $dir 'original'
 $out = Join-Path $dir 'output'
@@ -27,6 +28,12 @@ try {
     Invoke-Checked '.\bin\Native.exe' @($src)
     Get-ChildItem $src
     $before=Get-Digests
+    if ((Get-ChildItem $src -File -Filter 'MSS*.log' | Measure-Object).Count -lt 2) { throw 'Log rollover missing' }
+    Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui'))
+    if ($TestVss) {
+        Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',(Join-Path $dir 'vss'),'--vss')
+        Write-Host 'PASS live VSS acquisition and replay'
+    }
     Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',$out,'--case','Native ESE integration')
     if ($before -ne (Get-Digests)) { throw 'Evidence changed' }
     $case = (Get-ChildItem $out -Directory | Select-Object -First 1).FullName

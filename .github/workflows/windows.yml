@@ -7,10 +7,14 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check native tool availability
@@ -18,14 +22,13 @@ jobs:
         run: |
           Get-Item "$env:SystemRoot\System32\esentutl.exe", "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" -ErrorAction Stop
       - name: Build, run unit tests and exercise native ESE
-        if: hashFiles('build.ps1') != ''
         shell: powershell
-        run: .\build.ps1 -Test
+        run: .\build.ps1 -Test -TestVss
       - name: Save verified portable program
         if: success() && hashFiles('bin/EseTriage.exe') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: EseTriage-Windows
+          name: EseTriage-${{ matrix.os }}
           path: |
             bin/EseTriage.exe
             bin/SHA256SUMS.txt

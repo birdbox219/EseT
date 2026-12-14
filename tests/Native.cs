@@ -20,6 +20,14 @@ class Native {
     [DllImport(Lib,CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int JetOpenTableW(IntPtr s,uint id,string name,IntPtr data,uint count,uint flags,out IntPtr t);
     [DllImport(Lib)] static extern int JetMove(IntPtr s,IntPtr t,int rows,uint flags);
     [DllImport(Lib)] static extern int JetTerm(IntPtr i);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Column {
+        public uint size,id,type;
+        public ushort country,lang,cp,collate;
+        public uint max,flags;
+    }
+    [DllImport(Lib,CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int JetAddColumnW(IntPtr s,IntPtr t,string name,ref Column def,IntPtr data,uint size,out uint col);
+    [DllImport(Lib)] static extern int JetSetColumn(IntPtr s,IntPtr t,uint col,byte[] data,uint size,uint flags,IntPtr info);
     static void Check(int code,[System.Runtime.CompilerServices.CallerMemberName]string method="",[System.Runtime.CompilerServices.CallerLineNumber]int line=0) {
         if(code<0) throw new Exception(method+" line "+line+" JET error "+code);
     }
@@ -44,8 +52,17 @@ class Native {
         Check(JetCreateDatabaseW(s,path,null,out db,0));
         Check(JetBeginTransaction(s));
         Check(JetCreateTableW(s,db,"CommittedMarker",1,80,out t));
-        Check(JetPrepareUpdate(s,t,0));
-        Check(JetUpdate(s,t,IntPtr.Zero,0,IntPtr.Zero));
+        uint col;
+        var def=new Column{size=(uint)Marshal.SizeOf(typeof(Column)),type=11,max=4096};
+        Check(JetAddColumnW(s,t,"MarkerBytes",ref def,IntPtr.Zero,0,out col));
+        var random=new Random(107);
+        var data=new byte[2048];
+        for(int row=0;row<1400;row++) {
+            random.NextBytes(data);
+            Check(JetPrepareUpdate(s,t,0));
+            Check(JetSetColumn(s,t,col,data,(uint)data.Length,0,IntPtr.Zero));
+            Check(JetUpdate(s,t,IntPtr.Zero,0,IntPtr.Zero));
+        }
         Check(JetCommitTransaction(s,0));
         Environment.Exit(0);
     }
