@@ -34,7 +34,15 @@ try {
         Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',(Join-Path $dir 'vss'),'--vss')
         $manifestPath = (Get-ChildItem (Join-Path $dir 'vss') -Recurse -Filter manifest.json).FullName
         $snap = Get-Content -Raw $manifestPath | ConvertFrom-Json
-        if (!$snap.SnapshotId -or $snap.Results[0].Source -ne (Join-Path $src 'Test.edb')) { throw 'VSS source mapping incorrect' }
+        # Windows expands 8.3 names in the temporary path. Compare with the direct GUI inventory.
+        $guiPath = (Get-ChildItem (Join-Path $dir 'gui') -Recurse -Filter manifest.json).FullName
+        $gui = Get-Content -Raw $guiPath | ConvertFrom-Json
+        $expected = $gui.Results[0].Source
+        $actual = $snap.Results[0].Source
+        if (!$snap.SnapshotId -or !$expected -or $actual -ne $expected -or !(Test-Path -LiteralPath $actual)) {
+            throw "VSS path verification failed. Expected $expected and got $actual, snapshot $($snap.SnapshotId)"
+        }
+        if ((Get-FileHash -LiteralPath $actual).Hash -ne $snap.Results[0].Files[0].SHA256) { throw 'VSS source hash mismatch' }
         if (Get-CimInstance Win32_ShadowCopy | Where-Object ID -eq $snap.SnapshotId) { throw 'VSS was not cleaned up' }
         Write-Host 'PASS live VSS acquisition, replay, path mapping and snapshot removal'
     }
