@@ -79,7 +79,7 @@ class Tests {
         string sqlite=Path.Combine(src,"Windows.db");
         File.WriteAllBytes(sqlite,System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0"));
         var inspect=new Catalog();inspect.Scan(sqlite,false,false,true,s=>{},()=>false);
-        Assert(inspect.Databases.Count==0 && inspect.Issues.Single().Contains("SQLite"),"SQLite index excluded");
+        Assert(inspect.Databases.Count==0 && inspect.Sqlite.Contains(sqlite) && inspect.Issues.Count==0,"SQLite index detected separately");
         var wrongName=MakeLog(Path.Combine(src,"V010000D.log"),14,55);
         Assert(Plan.Match(header,new[]{wrongName},src).Problem.Contains("mismatch"),"misnamed archive");
         var stream=MakeLog(Path.Combine(src,"V01.jtx"),14,55);
@@ -92,6 +92,45 @@ class Tests {
         Assert(Plan.Match(header,new[]{l},src).Checkpoint=="","unrelated checkpoint excluded");
         U(bytes,20,55);File.WriteAllBytes(cp,bytes);
         Assert(Plan.Match(header,new[]{l},src).Checkpoint==cp,"matching checkpoint");
+        var evidence=Path.Combine(root,"image");
+        var web=Path.Combine(evidence,"Users","Lab","AppData","Local","Microsoft","Windows","WebCache");
+        var sru=Path.Combine(evidence,"Windows","System32","sru");
+        var moz=Path.Combine(evidence,"Users","Lab","AppData","Roaming","Mozilla","Firefox","Profiles","a.default");
+        foreach(var dir in new[]{web,sru,moz})Directory.CreateDirectory(dir);
+        var srudb=Path.Combine(sru,"SRUDB.dat");var places=Path.Combine(moz,"places.sqlite");
+        DB(srudb,true);DB(Path.Combine(web,"WebCacheV01.dat"),true);DB(Path.Combine(evidence,"Outside.edb"),true);
+        File.Copy(sqlite,places);File.WriteAllText(places+"-wal","fixture");
+        var inventory=new Job(new Options{Source=evidence,Output=dest,Known=true,Mode="scan"},engine,s=>{});
+        Assert(inventory.Run()==0 && inventory.Results.Count==2 && inventory.Findings.Count==3,"known location scope excludes unrelated directories");
+        var firefox=inventory.Findings.Single(f=>f.Kind=="Firefox Places");
+        Assert(firefox.Sidecars.Count==1 && firefox.Profile=="Lab" && firefox.Sid=="" && !firefox.Eligible,"SQLite sidecars and non-attributed profile");
+        Assert(inventory.Findings.Any(f=>f.Kind=="SRUM" && f.Parser.Contains("SrumECmd")) &&
+               inventory.Findings.Any(f=>f.Kind=="WebCache" && f.Profile=="Lab"),"artifact classification and recommendations");
+        Assert(File.ReadAllText(Path.Combine(inventory.Root,"timeline.csv")).Contains("places.sqlite-wal") &&
+               File.ReadAllText(Path.Combine(inventory.Root,"SHA256SUMS.txt")).Contains("artifacts.csv"),"timeline and report hashes");
+        var subset=new Options{Source=evidence,Output=dest,Known=true};
+        subset.Selected.Add(Path.Combine("Windows","System32","sru","SRUDB.dat"),"");
+        engine.Calls.Clear();
+        var selected=new Job(subset,engine,s=>{});
+        Assert(selected.Run()==0 && engine.Calls.Count==1 && selected.Results.Single().Source==srudb &&
+               selected.Findings.Count(f=>f.Status=="Not selected")==1 && !Directory.Exists(Path.Combine(selected.Root,"0002")),"only selected ESE copied");
+        engine.Calls.Clear();
+        subset.Selected[srudb]="DifferentIdentity";
+        Assert(new Job(subset,engine,s=>{}).Run()==2 && engine.Calls.Count==0,"selection identity mismatch blocked");
+        subset.Selected.Clear();subset.Selected[places]="";
+        Assert(new Job(subset,engine,s=>{}).Run()==2 && engine.Calls.Count==0,"SQLite selection cannot invoke ESE");
+        subset.Selected.Clear();subset.Selected[Path.Combine("..","escape.edb")]="";
+        Assert(Rejected(subset),"selection cannot escape root");
+        Assert(Rejected(new Options{Source=evidence,Output=dest,Known=true,Deep=true}),"mutually exclusive scopes");
+        var time=new byte[]{3,2,1,31,12,124,3,0};
+        Assert(Stamp.Decode(time,0,"","","").Time=="2024-12-31T01:02:03.0010000Z","UTC LOGTIME and milliseconds");
+        time[6]=0;
+        Assert(!Stamp.Decode(time,0,"","","").Time.EndsWith("Z"),"local ESE time has no invented UTC offset");
+        time[4]=13;Assert(Stamp.Decode(time,0,"","","")==null,"invalid calendar fields ignored");
+        var config=Path.Combine(evidence,"Windows","System32","config");Directory.CreateDirectory(config);
+        File.WriteAllText(Path.Combine(config,"SOFTWARE"),"truncated");
+        var broken=ImageInfo.Inspect(evidence);
+        Assert(broken.Windows=="Unknown" && broken.Note.Length>0,"malformed hive handled");
         Console.WriteLine(n+" checks passed");
         Directory.Delete(root,true);
     }

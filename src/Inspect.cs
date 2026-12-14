@@ -56,6 +56,7 @@ namespace EseTriage {
     public class Log {
         public string Path, Base, Extension, Signature;
         public uint Generation, Page;
+        public Stamp Created;
         public bool Current, NameOK;
         static readonly Regex pattern=new Regex(@"^([A-Za-z0-9_]{3})([a-fA-F0-9]{5}|[a-fA-F0-9]{8})?\.(log|jtx)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         public static Log Parse(string file) {
@@ -67,6 +68,7 @@ namespace EseTriage {
             bool active=m.Groups[2].Value.Length==0;
             return new Log { Path=file, Base=m.Groups[1].Value, Extension=m.Groups[3].Value,
                 Signature=Header.Sig(b,44), Generation=gen, Page=page==0 ? 4096 : page, Current=active,
+                Created=Stamp.Decode(b,16,"Generation "+gen+" created","ESE log header",file),
                 NameOK=active || Convert.ToUInt32(m.Groups[2].Value,16)==gen };
         }
     }
@@ -130,8 +132,9 @@ namespace EseTriage {
         public List<Log> Logs=new List<Log>();
         public List<string> Issues=new List<string>();
         public int Visited, SkippedLinks;
-        static readonly string[] extensions={".edb",".db",".dat",".mdb",".wdb",".dit",".jdb",".sdf",".dbx",".esedb",".ese",".db1",".db2",""};
-        public void Scan(string root,bool deep,bool logsOnly,bool includeLogs,Action<string> status,Func<bool> stop) {
+        public SortedSet<string> Sqlite=new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly string[] extensions={".sqlite",".sqlite3",".db3",".sdb",".edb",".db",".dat",".mdb",".wdb",".dit",".jdb",".sdf",".dbx",".esedb",".ese",".db1",".db2",""};
+        public void Scan(string root,bool deep,bool logsOnly,bool includeLogs,Action<string> status,Func<bool> stop,bool flat=false) {
             bool single=File.Exists(root);
             var pending=new Stack<string>();
             pending.Push(single?Path.GetDirectoryName(root):root);
@@ -144,7 +147,7 @@ namespace EseTriage {
                             var a=File.GetAttributes(f);
                             if((a&FileAttributes.ReparsePoint)!=0){SkippedLinks++;continue;}
                             if((a&FileAttributes.Directory)!=0) {
-                                if(!single && !logsOnly) pending.Push(f);
+                                if(!single && !logsOnly && !flat) pending.Push(f);
                                 continue;
                             }
                             if(++Visited%2000==0) status("Checked "+Visited+" entries  |  "+Databases.Count+" ESE databases");
@@ -154,15 +157,17 @@ namespace EseTriage {
                             }
                             if(logsOnly || (single && !String.Equals(f,root,StringComparison.OrdinalIgnoreCase))) continue;
                             if(!single && !deep && !extensions.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
-                            var h=Header.Inspect(f);
+                            var preamble=Header.Read(f,16,false);
+                            if(preamble!=null && Encoding.ASCII.GetString(preamble)=="SQLite format 3\0") {
+                                Sqlite.Add(f);
+                                status("SQLite  |  "+f);
+                                continue;
+                            }
+                            var h=preamble!=null && Header.U(preamble,4)==0x89abcdef ? Header.Inspect(f):null;
                             if(h!=null) {Databases.Add(f,h);status("Found "+f+"  |  "+h.State);}
                             else if(single || Path.GetExtension(f).Equals(".edb",StringComparison.OrdinalIgnoreCase)
                                 || Path.GetFileName(f).Equals("Windows.db",StringComparison.OrdinalIgnoreCase))
-                                {
-                                var preamble=Header.Read(f,16,false);
-                                bool sqlite=preamble!=null && Encoding.ASCII.GetString(preamble)=="SQLite format 3\0";
-                                Issues.Add(f+(sqlite?"  |  SQLite database. Use a SQLite forensic reader with its WAL and SHM files.":"  |  No recognizable ESE database header. Check format or truncation."));
-                            }
+                                Issues.Add(f+"  |  No recognizable database header. Check format or truncation.");
                         } catch(Exception ex) { Issues.Add(f+"  |  "+ex.Message); }
                     }
                 } catch(OperationCanceledException) {throw;}

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -10,7 +11,15 @@ namespace EseTriage {
     public class MainWindow : Form {
         static readonly Color Navy=Color.FromArgb(19,40,60), Green=Color.FromArgb(0,107,92), Gray=Color.FromArgb(77,96,113);
         TextBox source,output,logs,caseId,activity;
-        CheckBox deep,vss;
+        CheckBox vss;
+        ComboBox scope;
+        ListView grid;
+        Button chosen,all;
+        Label counts,image;
+        TabControl tabs;
+        TextBox detail;
+        bool selectable;
+        int eseCount,sqliteCount,readyCount,reviewCount,recoveredCount;
         ComboBox mode;
         Panel inputs;
         Button start,stop,report,folder;
@@ -55,7 +64,7 @@ namespace EseTriage {
             Text="EseTriage   /   ESE database recovery";
             Font=new Font("Segoe UI",10f);BackColor=Color.FromArgb(241,245,248);ForeColor=Navy;
             AutoScaleMode=AutoScaleMode.Dpi; AutoScaleDimensions=new SizeF(96,96);
-            ClientSize=new Size(908,704);MinimumSize=Size;StartPosition=FormStartPosition.CenterScreen;
+            ClientSize=new Size(908,706);MinimumSize=Size;StartPosition=FormStartPosition.CenterScreen;
             var top=Add(this,new Panel{BackColor=Navy},0,0,908,78);top.Anchor=Wide;
             top.Paint+=(s,e)=>{
                 e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
@@ -67,43 +76,77 @@ namespace EseTriage {
             };
             TextAt(top,"EseTriage",80,8,250,37,19,Color.White,true);
             TextAt(top,"Forensic ESE discovery and recovery",82,43,490,23,10,Color.FromArgb(195,217,232));
-            TextAt(top,"WORKING COPIES ONLY",673,20,214,36,9,Color.FromArgb(106,226,203),true).Anchor=AnchorStyles.Top|AnchorStyles.Right;
-            inputs=Add(this,new Panel{BackColor=Color.White},24,94,860,313);inputs.Anchor=Wide;
+            image=TextAt(top,"IMAGE OS   /   Awaiting inventory",384,18,495,40,10,Color.FromArgb(106,226,203),true);
+            image.TextAlign=ContentAlignment.MiddleRight;image.Anchor=Wide;
+            inputs=Add(this,new Panel{BackColor=Color.White},24,88,860,260);inputs.Anchor=Wide;
             source=PathRow("Evidence source",16,true);
             output=PathRow("Output folder",58,false);
             logs=PathRow("Log override",100,false);
-            TextAt(inputs,"Leave blank to find matching logs automatically.",150,132,650,23,9,Gray);
-            TextAt(inputs,"Case ID",20,159,125,31,9.5f,Navy,true);
-            caseId=Add(inputs,new TextBox(),150,162,224,27);
-            TextAt(inputs,"Operation",395,159,95,30,9.5f,Navy,true);
-            mode=Add(inputs,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},492,162,348,27);mode.Anchor=Wide;
+
+            TextAt(inputs,"Case ID",20,141,125,31,9.5f,Navy,true);
+            caseId=Add(inputs,new TextBox(),150,143,224,27);
+            TextAt(inputs,"Operation",395,141,95,30,9.5f,Navy,true);
+            mode=Add(inputs,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},492,143,348,27);mode.Anchor=Wide;
             mode.Items.AddRange(new[]{"Soft recovery","Inventory only","Lossy recovery  /  single file","Hard repair  /  single file"});
-            deep=Add(inputs,new CheckBox{Text="Scan every file signature"},150,201,285,28);
-            vss=Add(inputs,new CheckBox{Text="Create live snapshot (VSS, admin only)"},492,201,348,28);
-            var hint=Add(inputs,new Panel{BackColor=Color.FromArgb(234,246,244)},20,239,820,59);hint.Anchor=Wide;
-            explain=TextAt(hint,"",14,2,792,54,9.5f,Green);explain.Anchor=Wide;
+            TextAt(inputs,"Scan scope",20,177,125,31,9.5f,Navy,true);
+            scope=Add(inputs,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},150,180,224,27);
+            scope.Items.AddRange(new[]{"Common file types","Known locations (root)","Every file signature"});scope.SelectedIndex=0;
+            vss=Add(inputs,new CheckBox{Text="Create live snapshot (VSS, admin only)"},492,178,348,28);
+            var hint=Add(inputs,new Panel{BackColor=Color.FromArgb(234,246,244)},20,212,820,42);hint.Anchor=Wide;
+            explain=TextAt(hint,"",10,1,800,40,9.2f,Green);explain.Anchor=Wide;
             mode.SelectedIndexChanged+=(s,e)=>{
                 explain.ForeColor=mode.SelectedIndex<2?Green:Color.Maroon;
                 explain.Text=new[]{
-                    "Select a mounted drive, folder or file. Source files are hashed and copied before replay. Choose a separate output location with space for the copies.",
-                    "Review database headers and log matches without replay. Inventory creates reports only and does not hash entire files.",
+                    "Process all discovered ESE files on copies. For selective recovery, start with Inventory only. SQLite is detected separately.",
+                    "Choose a source and separate output. Leave Log override blank for automatic matching. Scan, then check the ESE files to recover.",
                     "May discard committed data. Only available for a single dirty database with matching logs. Review the original soft recovery result first.",
                     "Last resort. Hard repair can discard records and rebuild internal structures. Choose a single database and keep the original evidence."
                 }[mode.SelectedIndex];
-            };mode.SelectedIndex=0;
-            state=TextAt(this,"Ready",24,415,490,40,11,Navy,true);state.Anchor=Wide;
-            stop=ActionAt(this,"Stop",637,418,88,()=>{if(active!=null){active.Stop=true;stop.Enabled=false;state.Text="Stopping after the current operation…";}});
-            start=ActionAt(this,"Start",734,418,150,Begin,true);
+                if(start!=null)start.Text=mode.SelectedIndex==1?"Scan":"Run operation";
+            };mode.SelectedIndex=1;
+            state=TextAt(this,"Ready",24,352,500,37,10,Navy,true);state.Anchor=Wide;
+            stop=ActionAt(this,"Stop",637,354,88,()=>{if(active!=null){active.Stop=true;stop.Enabled=false;state.Text="Stopping after the current operation…";}});
+            start=ActionAt(this,"Scan",734,354,150,()=>Begin(false),true);
             start.Anchor=stop.Anchor=AnchorStyles.Right|AnchorStyles.Top;stop.Enabled=false;
-            bar=Add(this,new ProgressBar{Style=ProgressBarStyle.Blocks},24,463,860,5);bar.Anchor=Wide;
-            activity=Add(this,new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,
-                ForeColor=Navy,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",9.5f),Text="Activity and recovery results will appear here."},24,480,860,155);
-            activity.Anchor=Wide|AnchorStyles.Bottom;
-            TextAt(this,"EseTriage  1.0.0",24,649,300,34,9,Gray).Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
-            folder=ActionAt(this,"Open case folder",556,649,159,()=>Open(last));
-            report=ActionAt(this,"View report",725,649,159,()=>Open(Path.Combine(last,"report.html")));
+            bar=Add(this,new ProgressBar{Style=ProgressBarStyle.Blocks},24,395,860,4);bar.Anchor=Wide;
+            counts=TextAt(this,"No artifacts yet",24,403,860,28,10,Green,true);counts.Anchor=Wide;
+            tabs=Add(this,new TabControl(),24,435,860,209);tabs.Anchor=Wide|AnchorStyles.Bottom;
+            var results=new TabPage("Artifacts");var logTab=new TabPage("Activity");tabs.TabPages.AddRange(new[]{results,logTab});
+            grid=new ListView{View=View.Details,FullRowSelect=true,HideSelection=false,CheckBoxes=true,MultiSelect=false,
+                ShowItemToolTips=true,BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f)};
+            grid.Columns.Add("Artifact",176);grid.Columns.Add("Format",73);grid.Columns.Add("Result",128);
+            grid.Columns.Add("Profile",100);grid.Columns.Add("File",172);grid.Columns.Add("State",145);grid.Columns.Add("SID",300);grid.Columns.Add("Source",650);
+            detail=new TextBox{BorderStyle=BorderStyle.None,Multiline=true,ReadOnly=true,Dock=DockStyle.Bottom,Height=52,
+                ScrollBars=ScrollBars.Vertical,BackColor=Color.White,ForeColor=Gray,Font=new Font("Segoe UI",9.3f),
+                Text="Select a row to see its source path, forensic description and suggested parser."};
+            results.Controls.Add(grid);results.Controls.Add(detail);
+            grid.SelectedIndexChanged+=(s,e)=>{
+                if(grid.SelectedItems.Count==0)return;
+                var f=(Finding)grid.SelectedItems[0].Tag;
+                detail.Text=f.Source+"  |  "+f.Association+" "+f.Sid+Environment.NewLine+f.Description+"  Suggested parser  ·  "+f.Parser+
+                    (f.Detail==""?"":Environment.NewLine+f.Detail);
+            };
+            grid.ItemCheck+=(s,e)=>{
+                if(e.NewValue==CheckState.Checked && (!selectable || !((Finding)grid.Items[e.Index].Tag).Eligible))e.NewValue=CheckState.Unchecked;
+                if(IsHandleCreated)BeginInvoke(new Action(RefreshSelection));
+            };
+            activity=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=Color.White,
+                ForeColor=Navy,BorderStyle=BorderStyle.None,Font=new Font("Consolas",9.5f),Dock=DockStyle.Fill};
+            logTab.Controls.Add(activity);
+            all=ActionAt(this,"Check ready",24,656,128,()=>{
+                bool check=grid.CheckedItems.Count<readyCount;
+                foreach(ListViewItem r in grid.Items)if(((Finding)r.Tag).Eligible)r.Checked=check;
+            });
+            chosen=ActionAt(this,"Recover checked",161,656,187,()=>Begin(true),true);
+            all.Anchor=chosen.Anchor=AnchorStyles.Bottom|AnchorStyles.Left;
+            all.Enabled=chosen.Enabled=false;
+            folder=ActionAt(this,"Open case folder",556,656,159,()=>Open(last));
+            report=ActionAt(this,"View report",725,656,159,()=>Open(Path.Combine(last,"report.html")));
             folder.Anchor=report.Anchor=AnchorStyles.Right|AnchorStyles.Bottom;
             folder.Enabled=report.Enabled=false;
+            source.TextChanged+=InvalidateScan;logs.TextChanged+=InvalidateScan;vss.CheckedChanged+=InvalidateScan;
+            scope.SelectedIndexChanged+=InvalidateScan;mode.SelectedIndexChanged+=InvalidateScan;
+            ClientSize=new Size(1060,Math.Max(706,Math.Min(Screen.PrimaryScreen.WorkingArea.Height-62,810)));
             FormClosing+=(s,e)=>{if(active!=null){e.Cancel=true;MessageBox.Show(this,"Click Stop and wait for the current operation to finish before closing.");}};
         }
         void Open(string path){
@@ -115,9 +158,46 @@ namespace EseTriage {
             if(activity.TextLength>60000)activity.Clear();
             activity.AppendText(DateTime.Now.ToString("HH:mm:ss")+"  "+message+Environment.NewLine);
         }
-        async void Begin() {
+        void InvalidateScan(object sender,EventArgs e) {
+            if(!selectable)return;
+            selectable=false;
+            foreach(ListViewItem item in grid.CheckedItems.Cast<ListViewItem>().ToArray())item.Checked=false;
+            RefreshSelection();state.Text="Settings changed. Scan again to select files.";
+        }
+        void RefreshSelection() {
+            int count=grid.CheckedItems.Count;
+            all.Enabled=selectable && readyCount>0;
+            chosen.Enabled=selectable && count>0;
+            all.Text=count>0 && count==readyCount?"Clear checks":"Check ready";
+            chosen.Text="Recover checked"+(count>0?" ("+count+")":"");
+        }
+        void Display(Finding f) {
+            if(InvokeRequired){BeginInvoke(new Action<Finding>(Display),f);return;}
+            if(f.Family=="ESE")eseCount++;else sqliteCount++;
+            if(f.Eligible)readyCount++;
+            bool recovered=f.Status=="Recovered"||f.Status=="Already clean";
+            if(recovered)recoveredCount++;
+            bool warning=!f.Eligible && !recovered && f.Family=="ESE" && f.Status!="Not selected";
+            if(warning)reviewCount++;
+            var row=new ListViewItem(new[]{f.Kind,f.Family,f.Status,f.Profile,Path.GetFileName(f.Source),f.State,f.Sid,f.Source});
+            row.Tag=f;row.ToolTipText=f.Source+Environment.NewLine+f.Detail;
+            row.ForeColor=warning?Color.Maroon:f.Eligible||recovered?Green:Gray;
+            grid.Items.Add(row);
+            counts.Text=String.Format("ESE   {0}        SQLite   {1}        Ready   {2}        Verified clean   {3}        Review   {4}",
+                eseCount,sqliteCount,readyCount,recoveredCount,reviewCount);
+        }
+        async void Begin(bool selected) {
             var opts=new Options{Source=source.Text.Trim().Trim('"'),Output=output.Text.Trim().Trim('"'),Logs=logs.Text.Trim().Trim('"'),
-                CaseId=caseId.Text.Trim(),Mode=new[]{"recover","scan","lossy","repair"}[mode.SelectedIndex],Deep=deep.Checked,Snapshot=vss.Checked};
+                CaseId=caseId.Text.Trim(),Mode=new[]{"recover","scan","lossy","repair"}[mode.SelectedIndex],Deep=scope.SelectedIndex==2,Known=scope.SelectedIndex==1,Snapshot=vss.Checked};
+            if(selected) {
+                if(!selectable || grid.CheckedItems.Count==0)return;
+                opts.Mode="recover";
+                foreach(ListViewItem r in grid.CheckedItems) {
+                    var f=(Finding)r.Tag;
+                    if(!f.Eligible)return;
+                    opts.Selected[f.Source]=f.DatabaseId;
+                }
+            }
             if(opts.Risky) {
                 if(MessageBox.Show(this,"Run "+mode.Text+" on a copy of\r\n"+opts.Source+"?\r\n\r\nThis may permanently discard records from the derivative. Accept data loss?",
                     "Confirm destructive processing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -125,16 +205,26 @@ namespace EseTriage {
             }
             if(opts.Snapshot && MessageBox.Show(this,"Create and remove a VSS snapshot? This changes the live Windows host. Never select this on a mounted evidence image.",
                 "Live acquisition",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            inputs.Enabled=start.Enabled=folder.Enabled=report.Enabled=false;stop.Enabled=true;
+            try {opts.Validate();}catch(Exception ex){state.Text=ex.Message;LogLine(ex.Message);tabs.SelectedIndex=1;return;}
+            inputs.Enabled=start.Enabled=folder.Enabled=report.Enabled=selectable=chosen.Enabled=all.Enabled=false;stop.Enabled=true;
+            grid.Items.Clear();detail.Text="";tabs.SelectedIndex=1;
+            eseCount=sqliteCount=readyCount=recoveredCount=reviewCount=0;counts.Text="Scanning source…";
+            image.Text="IMAGE OS   /   Checking evidence";
             state.Text="Working…";activity.Clear();bar.Style=ProgressBarStyle.Marquee;
             try {
                 active=new Job(opts,new Engine(),LogLine);
+                active.OnFinding=Display;
                 int code=await Task.Run(()=>active.Run());
-                state.Text=code==3?"Stopped  /  partial report":code==0?"Complete  /  "+active.Results.Count+" passed":"Review needed  /  see report";
+                image.Text="IMAGE OS   /   "+active.Image.Windows;
+                selectable=opts.Mode=="scan" && code!=3;
+                if(grid.Items.Count>0){tabs.SelectedIndex=0;grid.Items[0].Selected=true;}
+                else counts.Text="No recognized artifacts. Check Activity for details.";
+
+                state.Text=code==3?"Stopped  /  partial report":code==0?"Complete  /  "+active.Findings.Count+" artifacts":"Review needed  /  see report";
             } catch(Exception ex){state.Text="Could not complete";LogLine(ex.Message);}
             finally {
                 last=active==null?"":active.Root;active=null;
-                inputs.Enabled=start.Enabled=true;stop.Enabled=false;
+                inputs.Enabled=start.Enabled=true;stop.Enabled=false;RefreshSelection();
                 folder.Enabled=Directory.Exists(last);report.Enabled=folder.Enabled && File.Exists(Path.Combine(last,"report.html"));
                 bar.Style=ProgressBarStyle.Blocks;bar.Value=0;
             }

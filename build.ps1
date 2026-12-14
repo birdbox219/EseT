@@ -29,13 +29,14 @@ try {
     Get-ChildItem $src
     $before=Get-Digests
     if ((Get-ChildItem $src -File -Filter 'MSS*.log' | Measure-Object).Count -lt 2) { throw 'Log rollover missing' }
-    Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui'))
+    Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui'),'recover')
     if ($TestVss) {
+        & .\tests\Image.ps1 -Root $dir
         Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',(Join-Path $dir 'vss'),'--vss')
         $manifestPath = (Get-ChildItem (Join-Path $dir 'vss') -Recurse -Filter manifest.json).FullName
         $snap = Get-Content -Raw $manifestPath | ConvertFrom-Json
         # Windows expands 8.3 names in the temporary path. Compare with the direct GUI inventory.
-        $guiPath = (Get-ChildItem (Join-Path $dir 'gui') -Recurse -Filter manifest.json).FullName
+        $guiPath = (Get-ChildItem (Join-Path $dir 'gui') -Recurse -Filter manifest.json | Where-Object { (Get-Content -Raw $_.FullName | ConvertFrom-Json).Mode -eq 'scan' }).FullName
         $gui = Get-Content -Raw $guiPath | ConvertFrom-Json
         $expected = $gui.Results[0].Source
         $actual = $snap.Results[0].Source

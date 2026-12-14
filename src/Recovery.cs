@@ -11,7 +11,9 @@ using System.Threading;
 namespace EseTriage {
     public class Options {
         public string Source="", Output="", Mode="recover", Logs="", CaseId="", Confirmation="";
-        public bool Deep, Snapshot;
+        public bool Deep, Snapshot, Known;
+        // Empty selection means batch mode. A GUI selection also pins the ESE database ID.
+        public Dictionary<string,string> Selected=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         public bool Risky {get {return Mode=="lossy" || Mode=="repair";}}
         public static string Normalize(string path) {
             if(String.IsNullOrWhiteSpace(path)) throw new ArgumentException("Choose an input and a separate output folder.");
@@ -36,6 +38,18 @@ namespace EseTriage {
             CheckPath(Source);CheckPath(Output);
             bool single=File.Exists(Source);
             if(!single && !Directory.Exists(Source)) throw new IOException("Input unavailable: "+Source);
+            if(Known && (single || Deep))throw new ArgumentException("Known locations requires a directory and cannot be combined with deep scanning.");
+            if(Selected.Count>0) {
+                if(Mode!="recover")throw new ArgumentException("Use --select with soft recovery.");
+                var resolved=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                foreach(var entry in Selected) {
+                    if(String.IsNullOrWhiteSpace(entry.Key))throw new ArgumentException("Empty selection.");
+                    string path=Normalize(Path.Combine(Source,entry.Key));
+                    if(!Inside(path,Source))throw new ArgumentException("Selection outside source: "+path);
+                    resolved[path]=entry.Value;
+                }
+                Selected=resolved;
+            }
             if(Inside(Output,single?Path.GetDirectoryName(Source):Source))
                 throw new IOException("Place output outside the evidence directory. For a drive root, choose another drive.");
             if(Logs!="") {
@@ -125,8 +139,11 @@ namespace EseTriage {
         public Options Options;
         public Catalog Catalog=new Catalog();
         public List<Item> Results=new List<Item>();
+        public List<Finding> Findings=new List<Finding>();
+        public ImageInfo Image=new ImageInfo();
+        public Action<Finding> OnFinding;
         public string Root="", StartUtc, EndUtc, SnapshotId="", Machine=Environment.MachineName, Host=Environment.OSVersion.VersionString;
-        public string Version="1.0.0", EngineVersion;
+        public string Version="1.1.0", EngineVersion;
         public bool Cancelled;
         string snapshotRoot;
         string Original(string path) {
@@ -153,19 +170,54 @@ namespace EseTriage {
                     snapshot=new Snapshot(); source=snapshot.Open(source); SnapshotId=snapshot.Id; snapshotRoot=Path.GetPathRoot(source);
                     Say("Snapshot "+SnapshotId+"  |  "+source);
                 }
-                Say("Examining file headers...");
-                Catalog.Scan(source,Options.Deep,false,Options.Logs=="",Say,()=>Stop);
+                Image=ImageInfo.Inspect(source);
+                Image.HivePath=Original(Image.HivePath);
+                Say("Image Windows  |  "+Image.Windows);
+                if(Image.Note!="")Say(Image.Note);
+                if(Options.Known) {
+                    Say("Checking known system and profile locations...");
+                    int found=0;
+                    foreach(string dir in Locations.Find(source,Catalog,()=>Stop)) {
+                        found++;
+                        Catalog.Scan(dir,false,false,Options.Logs=="",Say,()=>Stop,true);
+                    }
+                    if(found==0)Catalog.Issues.Add("No known locations found. Select the Windows volume root or switch to a recursive scan.");
+                } else Catalog.Scan(source,Options.Deep,false,Options.Logs=="",Say,()=>Stop);
                 if(Options.Logs!="") Catalog.Scan(Options.Logs,false,true,true,Say,()=>Stop);
+                foreach(string path in Catalog.Sqlite) {
+                    if(Stop)throw new OperationCanceledException();
+                    try{Record(Finding.Describe(path,null,Image));}
+                    catch(Exception ex){Catalog.Issues.Add(path+" | "+ex.Message);}
+                }
+                var pending=new HashSet<string>(Options.Selected.Keys,StringComparer.OrdinalIgnoreCase);
                 foreach(var pair in Catalog.Databases) {
                     if(Stop) throw new OperationCanceledException();
+                    string original=Original(pair.Key);
+                    Finding f;
+                    try{ f=Finding.Describe(pair.Key,pair.Value,Image); }
+                    catch(Exception ex){Catalog.Issues.Add(pair.Key+" | "+ex.Message);continue;}
+                    if(Options.Selected.Count>0) {
+                        string expected;
+                        if(!Options.Selected.TryGetValue(original,out expected)){
+                            f.Status="Not selected";Record(f);continue;
+                        }
+                        pending.Remove(original);
+                        if(expected!="" && expected!=pair.Value.DatabaseId) {
+                            f.Status="Changed";f.Detail="Database identity changed after inventory. Scan again.";
+                            Catalog.Issues.Add(original+" | "+f.Detail);Record(f);continue;
+                        }
+                    }
                     var item=new Item{Source=pair.Key, Before=pair.Value, StartedUtc=Now(),Work=(Results.Count+1).ToString("D4")};
                     Results.Add(item);
                     try { ProcessOne(item); }
                     catch(Exception e) {item.Status="Failed";item.Note=e.Message;item.Passed=false;}
                     finally {Finish(item);}
+                    f.ItemId=item.Work; f.Status=item.Status;f.Detail=item.Note;f.AddLogs(item.Stream);
+                    Record(f);
                     Say(item.Work+"  |  "+item.Status+"  |  "+item.Note);
                     File.AppendAllText(Path.Combine(Root,"activity.txt"),Now()+" "+item.Work+" "+item.Status+" "+item.Source+"\r\n");
                 }
+                foreach(var path in pending)Catalog.Issues.Add("Selected ESE database not found: "+path);
             } catch(OperationCanceledException){Cancelled=true;Say("Stopped. Partial results retained.");}
               catch(Exception ex){Catalog.Issues.Add("Run failed: "+ex.Message);Say(ex.Message);}
             finally {
@@ -176,10 +228,19 @@ namespace EseTriage {
                 if(snapshot!=null) try{snapshot.Dispose();}catch(Exception e){Catalog.Issues.Add("Snapshot cleanup: "+e.Message);Say(e.Message);}
                 EndUtc=Now();Reports.Save(this);
             }
-            Say(String.Format("{0} database(s)  |  {1} passed  |  {2} scan issues",Results.Count,Results.Count(x=>x.Passed),Catalog.Issues.Count));
+            Say("SQLite detections  |  "+Catalog.Sqlite.Count);
+            Say(String.Format("{0} ESE database(s)  |  {1} passed  |  {2} scan issues",Results.Count,Results.Count(x=>x.Passed),Catalog.Issues.Count));
             if(Catalog.Issues.Count>0) Say(Catalog.Issues.First());
             Say("Report  |  "+Path.Combine(Root,"report.html"));
-            return Cancelled?3:Results.Count==0||Results.Any(r=>!r.Passed)||Catalog.Issues.Count>0?2:0;
+            bool empty=Options.Mode=="scan"?Findings.Count==0:Results.Count==0;
+            return Cancelled?3:empty||Results.Any(r=>!r.Passed)||Catalog.Issues.Count>0?2:0;
+        }
+        void Record(Finding f) {
+            f.Source=Original(f.Source);
+            f.Sidecars=f.Sidecars.Select(Original).ToList();
+            foreach(var stamp in f.Events)stamp.File=Original(stamp.File);
+            Findings.Add(f);
+            if(OnFinding!=null)OnFinding(f);
         }
         void ProcessOne(Item x) {
             var h=x.Before;

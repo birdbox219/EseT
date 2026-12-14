@@ -5,13 +5,13 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 [assembly: AssemblyTitle("EseTriage")]
 [assembly: AssemblyDescription("Forensic ESE discovery and working-copy recovery")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace EseTriage {
     class Program {
         [DllImport("kernel32.dll")] static extern bool FreeConsole();
-        public const string Help=@"EseTriage 1.0.0   |   Windows ESE examination
+        public const string Help=@"EseTriage 1.1.0   |   Windows ESE examination
 Double-click the EXE for the GUI. In a shell use
   EseTriage.exe scan    --source PATH --out DIRECTORY [options]
   EseTriage.exe recover --source PATH --out DIRECTORY [options]
@@ -20,6 +20,8 @@ Double-click the EXE for the GUI. In a shell use
 
   --case ID       Reference for the reports
   --logs DIR      Use only this flat folder of transaction logs
+  --known         Scan standard folders under a Windows volume root
+  --select FILE   Recover only this ESE file under the source. Repeat as needed.
   --deep          Probe every file signature, including unusual extensions
   --vss           Live local volume only. Creates and removes a VSS snapshot.
                   Requires administrator rights. Do not use on evidence mounts.
@@ -31,10 +33,12 @@ Exit codes  0 passed   1 invalid or fatal   2 review needed   3 stopped";
             var o=new Options{Mode=args[0].ToLowerInvariant()};
             for(int i=1;i<args.Length;i++) {
                 string flag=args[i];
+                if(flag=="--known"){o.Known=true;continue;}
                 if(flag=="--deep"){o.Deep=true;continue;}
                 if(flag=="--vss"){o.Snapshot=true;continue;}
                 if(++i>=args.Length) throw new ArgumentException("Value required for "+flag);
                 switch(flag) {
+                    case "--select":o.Selected[args[i]]="";break;
                     case "--source":o.Source=args[i];break;
                     case "--out":o.Output=args[i];break;
                     case "--case":o.CaseId=args[i];break;
