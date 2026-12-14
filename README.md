@@ -1,4 +1,4 @@
-# EseTriage 1.2
+# EseTriage 1.3
 
 A portable Windows GUI and command-line tool for finding Microsoft Extensible Storage Engine (ESE) databases, matching transaction logs and attempting soft recovery on separate working copies. Recovery uses the Microsoft engine installed on the examiner’s workstation. The bundled offline reader exports forensic records from ESE and SQLite copies to CSV and text.
 
@@ -41,8 +41,9 @@ For a mounted Windows volume use **Inventory only**, **Known locations (root)**,
 | File History | FileVersions, BackupSets, LibraryFolders. |
 | User Access Logging | System identity, roles, clients, daily counts, DNS and virtual machines where present. |
 | Windows Timeline and notifications | Activity and operation rows, notification content and registered handlers. |
-| Windows Update | Generic ESE tables, with tbHistory labeled UpdateHistory when present. Date events depend on an identifiable OLE date field and leave the time zone unspecified. Verify against the source schema. |
-| secedit.sdb and other ESE or SQLite files | Schema and numbered tables with page references. No policy interpretation. Unknown layouts can yield partial results. |
+| Windows Update | UpdateEvents, UpdateCatalog and UpdateTitles alongside raw tables. |
+| Security configuration | Stored settings, policy sections, Group Policy references and available policy timestamps. |
+| Other ESE and SQLite files | Raw tables, schema, table inventory, column statistics and timestamp candidates. |
 
 The readers export available live records and a selection of timestamped events. Filename and path choose a decoder. Unsupported schemas may fall back to generic tables with a warning. Review **Summary.txt** for skipped data and decoding problems. A successful parse does not certify coverage. Row totals exclude schema and event rows. Zero data rows trigger review.
 
@@ -50,7 +51,17 @@ The readers export available live records and a selection of timestamped events.
 - **unified-timeline.csv** combines inventory metadata for the scanned scope with successfully exported record events for the selected items. Review the status column to spot warnings. Follow **Item**, **Dataset** and **RecordNumber** to the corresponding CSV in the item's parsed folder. Count data rows from 1, excluding the header. Use a CSV reader because a quoted field can span lines. Event context is limited to 512 characters. Times with unknown local offsets follow UTC entries and must be interpreted separately.
 - Import UTF-8 CSV columns as text to preserve long identifiers and times. Formula-like fields receive a leading apostrophe. Empty values can include nulls. Binary fields in table exports use hex, embedded NUL characters become a literal \0 and multivalued ESE fields use a pipe separator. Retain original files for verification.
 - The reader is compiled into the EXE. EseTriage extracts it to a unique temporary directory, verifies it against the embedded bytes, runs it on copies and attempts cleanup at the end. Application control policies may block it. Use a trusted, isolated workstation with enough memory for the database, WAL and decoded records, plus disk space for working files, CSVs and temporary timeline sorting. Large databases can exhaust memory. Limit scope with checked items or --select.
-- The reader uses [Sootmark](https://github.com/Sootmark) libraries under the MIT option. See [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) for attribution, also embedded in the executable and written to each analysis case. The dependency versions and checksums are in [Cargo.lock](parser/Cargo.lock).
+- The reader uses [Sootmark](https://github.com/Sootmark) libraries under the MIT option. See [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) for attribution, also embedded in the executable and written to each analysis case. See [Cargo.lock](parser/Cargo.lock) and the [local ESE changes](parser/vendor/sootmark-ese/README.md) for dependency details.
+
+### Windows Update, security policy and unknown schemas
+
+Read **UpdateEvents.csv** for recorded Windows Update history. It includes the event ID, OLE date interpreted as UTC, title, KB references found in the title, outcome, original status, mapped and unmapped HRESULTs, update GUID, optional revision, client and service. Status 1 and 2 map to success and failure. Other codes remain unknown. **UpdateCatalog.csv** and **UpdateTitles.csv** share a local ID and describe available update metadata. A catalog row alone cannot establish installation. Check **UpdateHistory.csv** for the original history fields.
+
+**PolicySettings.csv** joins stored values to **PolicySections.csv** and, when available, **GroupPolicies.csv**. It covers SmTblSmp, SmTblScp, SmTblScp2 and SmTblTattoo. The reader interprets selected system access settings, event audit flags and privilege assignments. **PolicyMetadata.csv** includes analysis and configuration times when available. Stored templates and prior policy records may differ from the active policy. Verify binary fields in the raw tables. **RawDataset**, **RawRow** and **Page** connect these Windows exports to source records. A database renamed after acquisition can still be recognized by matching table names.
+
+For other ESE and SQLite databases, start at **Tables.csv**. It gives the table name, root page, dataset, record count and warning count. **ColumnStats.csv** distinguishes empty text, unavailable or null cells and binary values. It lists the number and range of recognized timestamps. **Schema.csv** maps column names and types to the raw CSVs. Unsupported virtual tables and unreadable rows can leave gaps.
+
+Generic events are timestamp candidates. The reader recognizes UTC ISO 8601 strings ending in Z, ESE DateTime with unknown offset and integer fields named with explicit FILETIME, Unix seconds, milliseconds or microseconds suffixes. For instance, created_unix_ms identifies a millisecond field. It skips ambiguous numeric IDs. Verify units, meaning and time zone independently. Raw and derived CSVs can contain different views of the same record. Row totals count exported data rows, excluding schema, statistics and event lists.
 
 ## Command line
 
@@ -111,11 +122,17 @@ SQLite detection uses the 16-byte file signature. WAL, SHM and rollback-journal 
 
 ## Live Windows
 
-Direct reads work when files are accessible. For a locked database on a live host, open as administrator and explicitly opt into **Create live snapshot** or use the following example.
+### Finding SRUM on a live PC
 
-```powershell
-.\EseTriage.exe recover --source C:\Windows\System32\sru --out D:\Cases --case INV-002 --vss
-```
+The usual path is **C:\Windows\System32\sru\SRUDB.dat**. For a focused acquisition on an authorized live computer, open an elevated PowerShell window in the executable folder. Choose a separate output location accessible to the elevated process.
+
+~~~powershell
+.\EseTriage.exe analyze --source "$env:windir\System32\sru" --out D:\Cases --vss
+~~~
+
+In the existing window, the equivalent choices are the **sru** folder, **Common file types**, **Analyze**, and **Create live snapshot**. The **Known locations (root)** scope expects a volume root, not the sru folder. A snapshot can resolve file locks. It changes the live machine, requires elevation and does not override access controls. Keep VSS off for mounted evidence. Use a readable, read-only acquisition if access is still denied.
+
+Check **coverage.csv** and **issues.txt**. At a Windows volume root the report shows expected locations for SRUM, Windows Update, security configuration and BITS. A missing observation, a denied read and a discovered database have separate statuses. Cancelled scans preserve the signatures already seen and label incomplete findings. **Inventory only** does not parse any records. After analysis, look up the SRUM item in **analysis.csv**, then open its parsed folder. The available providers vary by Windows build and activity. A failed ESE replay may require matching logs or separate **Parse copies** triage.
 
 VSS changes the live host. It creates a client-accessible shadow copy, temporarily assigns an unused drive letter and removes the mapping and snapshot at the end. Only use it with authorization on a supported live local volume. VSS requires free space and provider support. The source and logs must be in the same scanned tree for this mode. After an interruption check the printed shadow ID and temporary drive mapping. Never enable VSS on a mounted evidence image. Use a write blocker or read-only mount to control filesystem metadata changes.
 
@@ -161,6 +178,8 @@ Use the GUI or specify a **single file** and the explicit CLI flag `--confirm AC
 
 From Windows PowerShell in a trusted checkout, run `.\build.ps1` to build **bin/EseTriage.exe** and the checksum. Building requires stable Rust for x86_64-pc-windows-msvc, Visual Studio C++ Build Tools and the Windows SDK. Cargo downloads the locked dependencies on the first build. Testing also requires Python 3.10+ on PATH. The portable application needs none of these build tools. Use `.\build.ps1 -Test` for the synthetic tests. On a disposable elevated Windows test machine, add `-TestVss` to exercise snapshot creation and cleanup and test the offline hive reader. This test creates a disposable synthetic HKCU branch, exports it with reg.exe and removes that branch. Test fixtures are generated under the system temporary directory.
 
-The Windows CI workflow compiles the source with the .NET Framework compiler, exercises the GUI, creates a synthetic 32 KiB-page ESE database with committed rows and multiple logs, exits without closing it normally, and checks native recovery, original digests, 1,400 parsed rows and reopening a recovered record. SQLite tests cover WAL, selection, timeline references, spreadsheet escaping, integrity and malformed input. It tests Windows Server runner builds. Validate against representative case data and the intended workstation before deployment.
+The security test imports a disposable template into a new database using secedit /import and checks decoded values and raw links. It never applies settings to the host. The Windows CI workflow compiles the source with the .NET Framework compiler, exercises the GUI, creates a synthetic 32 KiB-page ESE database with committed rows and multiple logs, exits without closing it normally, and checks native recovery, original digests, 1,400 parsed rows and reopening a recovered record. SQLite tests cover WAL, selection, timeline references, spreadsheet escaping, integrity and malformed input. It tests Windows Server runner builds. Validate against representative case data and the intended workstation before deployment.
 
 Reference layouts are available in Microsoft's [DBFILEHDR](https://github.com/microsoft/Extensible-Storage-Engine/blob/main/dev/ese/src/inc/daedef.hxx), [LGFILEHDR and CHECKPOINT](https://github.com/microsoft/Extensible-Storage-Engine/blob/main/dev/ese/src/inc/log.hxx) and [utility source](https://github.com/microsoft/Extensible-Storage-Engine/blob/main/dev/ese/src/eseutil/eseutil.cxx).
+
+The Windows field mappings were checked against the [Windows Update](https://github.com/libyal/esedb-kb/blob/main/documentation/Windows%20Update.asciidoc) and [Windows Security](https://github.com/libyal/esedb-kb/blob/main/documentation/Windows%20Security.asciidoc) format notes by Joachim Metz, a locally generated security template and the public [Dissect Windows Update fixture and expected results](https://github.com/fox-it/dissect.target/blob/main/tests/plugins/os/windows/test_wua_history.py). These reference datasets are not distributed in the executable.

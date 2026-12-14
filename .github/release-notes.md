@@ -1,16 +1,13 @@
-## EseTriage 1.2.0
+## EseTriage 1.3.0
 
-Portable forensic record analysis for x64 Windows 10 and 11. Download **EseTriage.exe** or the portable ZIP. No separate parsers, Python or Rust installations are needed on the examination workstation.
+Download **EseTriage.exe** for x64 Windows 10 and 11. Verify the unsigned executable against **SHA256SUMS.txt** with `Get-FileHash .\EseTriage.exe -Algorithm SHA256`. The portable ZIP includes instructions and third-party notices.
 
-1. Check the unsigned executable with `Get-FileHash .\EseTriage.exe -Algorithm SHA256` against **SHA256SUMS.txt**.
-2. Mount evidence read-only. Choose the drive and a separate output volume. Leave the log override blank and live VSS off.
-3. Choose **Known locations (root)** and **Inventory only**. Click **Scan**, check ready ESE or SQLite items and click **Analyze checked**. For a whole folder, choose **Analyze** and run the operation.
-4. Open **analysis.txt** and **unified-timeline.csv**. Each completed item has a **parsed** folder with its own CSV tables, events and text summary.
+- **Windows Update** exports dated history, KB references, update IDs, results, catalog entries and localized titles.
+- **Security configuration** decodes stored policy settings, section names, selected audit flags and privilege assignments, Group Policy references and available timestamps. Check effective policy separately.
+- **Other ESE and SQLite databases** include a table inventory, column statistics and conservative timestamp candidates. Verify application-specific semantics using the raw data.
+- **SRUM diagnostics** show expected paths and failures in coverage.csv and the report. All scan problems are listed in issues.txt. Stopped scans retain partial inventory.
+- The ESE reader handles mixed compressed and plain long-value segments with length checks. Raw tables remain available alongside the new Windows exports.
 
-The reader covers legacy and modern Windows Search, SRUM, WebCache history, BITS, File History, UAL, Chromium and Firefox history, Windows Timeline and notifications. Other ESE and SQLite files use table and schema exports. Windows Update history depends on the available schema.
+Select **Analyze** for soft recovery and record exports. **Parse copies** skips ESE replay and flags dirty results for review. **Inventory only** leaves the source unparsed. Check analysis.csv and the parsed folders. Use a separate output directory. For a mounted image, mount read-only and leave VSS off. On an authorized live PC, use elevation and optional VSS for locked files. VSS changes the live system and cannot override permissions.
 
-**Analyze** performs soft recovery on eligible ESE copies before parsing and reads SQLite copies with committed WAL changes. **Parse copies** skips ESE replay for preliminary review, including when a legacy log format is incompatible with the host. Dirty results may omit transactions or include inconsistent records. This mode cannot produce Clean Shutdown. Review all warnings and verify important records independently.
-
-The reader loads one database into memory at a time. Large files can require substantial RAM and disk space. It runs from a temporary directory and may be blocked by application control. The EXE includes Sootmark libraries under the MIT option. Attribution is included in the ZIP, source and each analysis case.
-
-[Examiner guide](https://github.com/birdbox219/EseT/blob/v1.2.0/README.md) · [Windows Server 2022 and 2025 test runs](https://github.com/birdbox219/EseT/actions/workflows/windows.yml) · [Third-party licenses](https://github.com/birdbox219/EseT/blob/v1.2.0/THIRD_PARTY_NOTICES.txt)
+[Examiner guide](https://github.com/birdbox219/EseT/blob/v1.3.0/README.md) · [Windows verification](https://github.com/birdbox219/EseT/actions/workflows/windows.yml) · [Third-party notices](https://github.com/birdbox219/EseT/blob/v1.3.0/THIRD_PARTY_NOTICES.txt)
