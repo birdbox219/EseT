@@ -102,6 +102,18 @@ class Tests {
         File.Copy(sqlite,places);File.WriteAllText(places+"-wal","fixture");
         var inventory=new Job(new Options{Source=evidence,Output=dest,Known=true,Mode="scan"},engine,s=>{});
         Assert(inventory.Run()==0 && inventory.Results.Count==2 && inventory.Findings.Count==3,"known location scope excludes unrelated directories");
+        Assert(inventory.Coverage.Single(c=>c.Artifact=="SRUM").Status=="Clean header","SRUM explicitly visible in system coverage");
+        Job stopped=null;
+        stopped=new Job(new Options{Source=evidence,Output=dest,Known=true,Mode="scan"},engine,line=>{
+            if(line.Contains("SRUDB.dat"))stopped.Stop=true;
+        });
+        Assert(stopped.Run()==3 && stopped.Findings.Any(f=>f.Kind=="SRUM" && f.Status=="Incomplete") &&
+            stopped.Results.Count==0 && File.ReadAllText(Path.Combine(stopped.Root,"artifacts.csv")).Contains("SRUDB.dat"),"cancelled discovery retains partial inventory without replay");
+        using(var locked=File.Open(srudb,FileMode.Open,FileAccess.Read,FileShare.None)) {
+            var lockedScan=new Job(new Options{Source=evidence,Output=dest,Known=true,Mode="scan"},engine,s=>{});
+            Assert(lockedScan.Run()==2 && lockedScan.Coverage.Any(c=>c.Artifact=="SRUM" && c.Status.Contains("Inaccessible"))
+                && File.ReadAllText(Path.Combine(lockedScan.Root,"issues.txt")).Contains("SRUDB.dat"),"locked SRUM path reported, not silently missed");
+        }
         var firefox=inventory.Findings.Single(f=>f.Kind=="Firefox Places");
         Assert(firefox.Sidecars.Count==1 && firefox.Profile=="Lab" && firefox.Sid=="" && !firefox.Eligible,"SQLite sidecars and non-attributed profile");
         Assert(inventory.Findings.Any(f=>f.Kind=="SRUM" && f.Parser.Contains("SrumECmd")) &&

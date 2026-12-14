@@ -144,7 +144,7 @@ namespace EseTriage {
         public ImageInfo Image=new ImageInfo();
         public Action<Finding> OnFinding;
         public string Root="", StartUtc, EndUtc, SnapshotId="", Machine=Environment.MachineName, Host=Environment.OSVersion.VersionString;
-        public string Version="1.2.0", EngineVersion;
+        public string Version="1.3.0", EngineVersion;
         public bool Cancelled;
         string snapshotRoot;
         string Original(string path) {
@@ -164,6 +164,7 @@ namespace EseTriage {
             Directory.CreateDirectory(Root);
             Say("Case folder  |  "+Root);
             Snapshot snapshot=null;
+            string examined=null;
             try {
                 string source=Options.Source;
                 if(Options.Snapshot) {
@@ -171,6 +172,7 @@ namespace EseTriage {
                     snapshot=new Snapshot(); source=snapshot.Open(source); SnapshotId=snapshot.Id; snapshotRoot=Path.GetPathRoot(source);
                     Say("Snapshot "+SnapshotId+"  |  "+source);
                 }
+                examined=source;
                 Image=ImageInfo.Inspect(source);
                 Image.HivePath=Original(Image.HivePath);
                 Say("Image Windows  |  "+Image.Windows);
@@ -237,6 +239,11 @@ namespace EseTriage {
             } catch(OperationCanceledException){Cancelled=true;Say("Stopped. Partial results retained.");}
               catch(Exception ex){Catalog.Issues.Add("Run failed: "+ex.Message);Say(ex.Message);}
             finally {
+                if(Stop)Cancelled=true;
+                try {
+                    if(Cancelled)PreserveInventory();
+                    CheckLocations(examined);
+                } catch(Exception e){Catalog.Issues.Add("Inventory summary: "+e.Message);}
                 if(snapshotRoot!=null) {
                     foreach(var l in Catalog.Logs)l.Path=Original(l.Path);
                     for(int i=0;i<Catalog.Issues.Count;i++)Catalog.Issues[i]=Original(Catalog.Issues[i]);
@@ -247,7 +254,7 @@ namespace EseTriage {
             }
             Say("SQLite detections  |  "+Catalog.Sqlite.Count);
             Say(String.Format("{0} ESE database(s)  |  {1} passed  |  {2} scan issues",Results.Count,Results.Count(x=>x.Passed),Catalog.Issues.Count));
-            if(Catalog.Issues.Count>0) Say(Catalog.Issues.First());
+            foreach(var issue in Catalog.Issues)Say("Review  |  "+issue);
             Say("Report  |  "+Path.Combine(Root,"report.html"));
             if(Options.Analysis)Say("Analysis  |  "+Path.Combine(Root,"analysis.txt"));
             bool empty=Options.Analysis?Analyses.Count==0:Options.Mode=="scan"?Findings.Count==0:Results.Count==0;

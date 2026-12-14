@@ -234,6 +234,8 @@ namespace EseTriage {
                 if(grid.Items.Count>0){tabs.SelectedIndex=0;grid.Items[0].Selected=true;}
                 else counts.Text="No recognized artifacts. Check Activity for details.";
 
+                var srum=active.Coverage.FirstOrDefault(c=>c.Artifact=="SRUM");
+                if(srum!=null)counts.Text+="      SRUM   "+srum.Status;
                 state.Text=code==3?"Stopped  /  partial report":code==0?"Complete  /  "+active.Findings.Count+" artifacts":"Review needed  /  see report";
             } catch(Exception ex){state.Text="Could not complete";LogLine(ex.Message);}
             finally {

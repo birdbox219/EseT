@@ -80,6 +80,23 @@ with tempfile.TemporaryDirectory() as temp:
     case = execute(src, "--select", "data.db", expected=2)
     assert read(case / "analysis.csv")[0]["Status"] == "Blocked"
     assert not list(case.glob("*/parsed"))
+    generic = sqlite3.connect(src / "custom.db")
+    generic.executescript("""
+        CREATE TABLE samples(id INTEGER PRIMARY KEY, when_unix_ms INTEGER, seen TEXT, code INTEGER, raw BLOB, note TEXT);
+        INSERT INTO samples VALUES(1,1700000000000,'2024-07-13T16:49:09Z',1700000000,x'0000',NULL);
+        INSERT INTO samples VALUES(2,0,'2024-02-30T00:00:00Z',1700000000,NULL,'');
+    """)
+    generic.close()
+    case = execute(src, "--select", "custom.db")
+    folder, = case.glob("*/parsed")
+    table, = read(folder / "Tables.csv")
+    assert table["Rows"] == "2" and table["TimestampCandidates"] == "2"
+    stats = {r["Column"]: r for r in read(folder / "ColumnStats.csv")}
+    assert stats["raw"]["BinaryValues"] == "1"
+    assert stats["note"]["NullOrUnreadable"] == stats["note"]["EmptyText"] == "1"
+    events = read(folder / "Events.csv")
+    assert [e["Time"] for e in events] == ["2023-11-14T22:13:20.0000000Z","2024-07-13T16:49:09.0000000Z"]
+    assert all(e["Dataset"] == table["Dataset"] and e["RecordNumber"] == "1" for e in events)
     empty = sqlite3.connect(src / "empty.db")
     empty.execute("CREATE TABLE sample(id INTEGER PRIMARY KEY)")
     empty.close()

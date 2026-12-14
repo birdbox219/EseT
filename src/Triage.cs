@@ -27,7 +27,7 @@ namespace EseTriage {
         public List<Stamp> Events=new List<Stamp>();
         public bool Eligible {get {return Family=="ESE" && (Status=="Ready"||Status=="Clean header");}}
         void Set(string kind,string description,string parser) {Kind=kind;Description=description;Parser=parser;}
-        void Classify(string path) {
+        internal void Classify(string path) {
             string name=Path.GetFileName(path).ToLowerInvariant();
             string full=path.Replace('/','\\').ToLowerInvariant();
             const string ese="libesedb / ESEDatabaseView";
@@ -122,11 +122,15 @@ namespace EseTriage {
                         try {
                             var subs=segment=="*"?Directory.EnumerateDirectories(parent):new[]{Path.Combine(parent,segment)};
                             foreach(string child in subs) {
-                                if(!Directory.Exists(child))continue;
-                                if(!ImageInfo.Plain(child)){catalog.SkippedLinks++;continue;}
-                                next.Add(child);
+                                try {
+                                    var attr=File.GetAttributes(child);
+                                    if((attr&FileAttributes.ReparsePoint)!=0){catalog.SkippedLinks++;continue;}
+                                    if((attr&FileAttributes.Directory)!=0)next.Add(child);
+                                } catch(FileNotFoundException){}
+                                  catch(DirectoryNotFoundException){}
+                                  catch(Exception e){catalog.Issues.Add(child+"  |  "+e.Message);}
                             }
-                        } catch(Exception ex){catalog.Issues.Add(parent+" | "+ex.Message);}
+                        } catch(Exception ex){catalog.Issues.Add(parent+"  |  "+ex.Message);}
                     }
                     level=next;
                     if(level.Count==0)break;

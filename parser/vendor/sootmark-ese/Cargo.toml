@@ -1,0 +1,15 @@
+[package]
+name = "sootmark-ese"
+version = "0.1.1"
+edition = "2021"
+rust-version = "1.80"
+description = "Read-only reader of Microsoft ESE (JET Blue) database files for forensics (SRUM, WebCache, Windows Search, NTDS): header, checksums, B+-trees, the catalog, records, long values and compressed values, damage reported rather than fatal."
+license = "MIT"
+repository = "https://github.com/Sootmark/ese"
+homepage = "https://sootmark.com"
+keywords = ["forensics", "dfir", "incident-response", "ese", "srum"]
+# Sources only: test fixtures stay in the repository.
+publish = false
+
+[lib]
+name = "ese"

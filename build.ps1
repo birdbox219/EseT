@@ -17,6 +17,8 @@ Invoke-Checked $csc @('/nologo','/optimize+','/resource:parser\target\x86_64-pc-
 $hash = (Get-FileHash bin\EseTriage.exe -Algorithm SHA256).Hash
 "$hash  EseTriage.exe" | Set-Content -Encoding ASCII bin\SHA256SUMS.txt
 if (!$Test) { return }
+Invoke-Checked 'cargo' @('test','--locked','--manifest-path','parser/Cargo.toml')
+Invoke-Checked 'cargo' @('test','--locked','--manifest-path','parser/Cargo.toml','-p','sootmark-ese','--lib')
 Invoke-Checked 'python' @('tests/analysis.py')
 Invoke-Checked $csc @('/nologo','/out:bin\Tests.exe','/r:bin\EseTriage.exe','tests\Tests.cs')
 Invoke-Checked '.\bin\Tests.exe' @()

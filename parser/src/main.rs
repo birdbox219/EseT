@@ -8,7 +8,9 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 mod artifacts;
+mod profile;
 mod tables;
+mod windows;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn val<T: ToString>(v: &Option<T>) -> String {
@@ -133,18 +135,16 @@ impl Export {
     fn finish(mut self) -> Result<()> {
         self.events.file.flush()?;
         let mut count = 0;
-        if !self
-            .sheets
-            .iter()
-            .any(|(name, csv)| name != "Schema" && csv.count > 0)
-        {
+        if !self.sheets.iter().any(|(name, csv)| {
+            !matches!(name.as_str(), "Schema" | "Tables" | "ColumnStats") && csv.count > 0
+        }) {
             self.warn(
                 "No data rows exported. The database may be empty or use an unsupported schema.",
             )?;
         }
         for (name, csv) in &mut self.sheets {
             csv.file.flush()?;
-            if name != "Schema" {
+            if !matches!(name.as_str(), "Schema" | "Tables" | "ColumnStats") {
                 count += csv.count;
             }
             writeln!(self.summary, "{name}.csv  {} rows", csv.count)?;

@@ -1,6 +1,6 @@
 [package]
 name = "esetriage-reader"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 publish = false
 
@@ -21,3 +21,6 @@ filehistory = {package="sootmark-filehistory", version="=0.1.0"}
 notifications = {package="sootmark-notifications", version="=0.1.0"}
 wintimeline = {package="sootmark-wintimeline", version="=0.1.0"}
 browser = {package="sootmark-browser", version="=0.7.0"}
+
+[patch.crates-io]
+sootmark-ese = {path="vendor/sootmark-ese"}

@@ -1,6 +1,9 @@
 EseTriage bundled reader | Third-party software
 Sootmark libraries, distributed under the MIT option. Source versions
-and checksums are pinned in parser/Cargo.lock.
+and registry checksums are pinned in parser/Cargo.lock.
+The local sootmark-ese 0.1.1 source includes an EseTriage modification for
+mixed plain and compressed long values. See parser/vendor/sootmark-ese.
+Original source revision 3570ed9280f73d0d4796ed8979a7a4e30ea022d9.
 
 sootmark-bits-0.1.0    https://github.com/Sootmark/bits
 sootmark-browser-0.7.0    https://github.com/Sootmark/browser

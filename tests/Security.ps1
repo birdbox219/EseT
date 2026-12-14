@@ -31,10 +31,15 @@ if (!$schema) {
     Get-ChildItem $dest -Recurse -Filter analysis.txt | Get-Content
     throw 'Missing security schema'
 }
-Import-Csv $schema | Group-Object Dataset | ForEach-Object {
-    $table=$_.Group[0].Table
-    if ($table -like 'SmTbl*') {
-        Write-Host $table
-        Get-Content (Join-Path (Split-Path $schema) ($_.Name+'.csv')) | Select-Object -First 10 | ForEach-Object { Write-Host ($_.Substring(0,[Math]::Min($_.Length,320))) }
-    }
+$parsed=Split-Path $schema
+$settings=Import-Csv (Join-Path $parsed 'PolicySettings.csv')
+$length=$settings | Where-Object Setting -eq 'minimumpasswordlength'
+$audit=$settings | Where-Object Setting -eq 'auditlogonevents'
+$right=$settings | Where-Object Setting -eq 'sebackupprivilege'
+if ($length.StoredValue -ne '13' -or $length.Section -ne 'system access' -or
+    $audit.Interpretation -ne 'Success and failure' -or $right.Interpretation -ne 'S-1-5-32-544') {
+    throw 'Unexpected policy values in generated database'
 }
+$original=Import-Csv (Join-Path $parsed ($length.RawDataset+'.csv'))
+if ($original[[int]$length.RawRow-1].Value -ne '0x310033000000') { throw 'Raw policy link failed' }
+Write-Host 'PASS security profile settings, sections, audit flags, account reference and raw record link'

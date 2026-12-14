@@ -168,7 +168,9 @@ namespace EseTriage {
                             }
                             var h=preamble!=null && Header.U(preamble,4)==0x89abcdef ? Header.Inspect(f):null;
                             if(h!=null) {Databases.Add(f,h);status("Found "+f+"  |  "+h.State);}
-                            else if(single || Path.GetExtension(f).Equals(".edb",StringComparison.OrdinalIgnoreCase)
+                            else if(single || Path.GetFileName(f).Equals("SRUDB.dat",StringComparison.OrdinalIgnoreCase)
+                                || Path.GetFileName(f).Equals("secedit.sdb",StringComparison.OrdinalIgnoreCase)
+                                || Path.GetExtension(f).Equals(".edb",StringComparison.OrdinalIgnoreCase)
                                 || Path.GetFileName(f).Equals("Windows.db",StringComparison.OrdinalIgnoreCase))
                                 Issues.Add(f+"  |  No recognizable database header. Check format or truncation.");
                         } catch(Exception ex) { Issues.Add(f+"  |  "+ex.Message); }

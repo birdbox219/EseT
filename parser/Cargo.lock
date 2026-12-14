@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "esetriage-reader"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "sootmark-bits",
  "sootmark-browser",
@@ -50,8 +50,6 @@ checksum = "16039a30e3d12a335537236722ba00a8da0b5dfdfcf20785b75dea78f523160e"
 [[package]]
 name = "sootmark-ese"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4d9c42c816e3f6f07c5c4794cc1bd4661977e9b2443a894b3ae3adbbbe45bdf"
 
 [[package]]
 name = "sootmark-filehistory"

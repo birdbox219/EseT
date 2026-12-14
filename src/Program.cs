@@ -5,13 +5,13 @@ using System.Runtime.InteropServices;
 using System.Reflection;
 [assembly: AssemblyTitle("EseTriage")]
 [assembly: AssemblyDescription("Forensic ESE discovery and working-copy recovery")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace EseTriage {
     class Program {
         [DllImport("kernel32.dll")] static extern bool FreeConsole();
-        public const string Help=@"EseTriage 1.2.0   |   Windows ESE examination
+        public const string Help=@"EseTriage 1.3.0   |   Windows ESE examination
 Double-click the EXE for the GUI. In a shell use
   EseTriage.exe scan    --source PATH --out DIRECTORY [options]
   EseTriage.exe recover --source PATH --out DIRECTORY [options]
