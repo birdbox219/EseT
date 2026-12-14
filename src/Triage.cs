@@ -55,7 +55,7 @@ namespace EseTriage {
                 case "datastore.edb":Set("Windows Update","Update history and deployment metadata. Check the Logs subfolder.",ese);break;
                 case "qmgr.db":Set("BITS","Transfer jobs, file paths and endpoints. Verify completion separately.","BitsParser or "+ese);break;
                 case "catalog1.edb":case "catalog2.edb":Set("File History","Backup catalog entries and historical paths.",ese);break;
-                case "current.mdb":case "systemidentity.mdb":Set("User Access Logging","Windows Server role usage and client references.","SUMParse or "+ese);break;
+                case "current.mdb":case "systemidentity.mdb":Set("User Access Logging","Windows Server role usage and client references.","SumECmd or "+ese);break;
                 case "secedit.sdb":Set("Security configuration","Local security configuration and policy metadata.",ese);break;
                 default:
                     if(full.Contains(@"\logfiles\sum\"))Set("User Access Logging","Server access and role usage candidates.",ese);
@@ -84,7 +84,7 @@ namespace EseTriage {
             } else {
                 f.State=h.State; f.DatabaseId=h.DatabaseId;
                 if(h.Valid) {
-                    var b=Header.Read(path,252,false);
+                    var b=h.TimeFields;
                     foreach(var entry in new Dictionary<int,string>{{28,"Database signature created"},{64,"Last consistent"},{72,"Last attach"},{88,"Last detach"},{112,"Log stream created"},{244,"Last repair"}})
                         f.Add(Stamp.Decode(b,entry.Key,entry.Value,"ESE database header",path));
                 }

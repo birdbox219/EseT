@@ -1,4 +1,4 @@
-# EseTriage
+# EseTriage 1.1
 
 A portable Windows GUI and command-line tool for finding Microsoft Extensible Storage Engine (ESE) databases, matching transaction logs and attempting soft recovery on separate working copies. It uses the Microsoft engine installed on the examiner’s workstation.
 
@@ -10,8 +10,11 @@ Designed for Windows 10 and 11 with .NET Framework 4.5 or later. No service, ins
 
 1. Mount the image read-only in your imaging tool, with a drive letter. Alternatively, use an extracted directory or one database. Keep original names and sidecars together.
 2. Start **EseTriage.exe**. Browse to the evidence source or drop a path into the field. Choose a short, trusted, writable output directory on a separate investigator volume. Leave **Log override** blank unless the log folder is known. Enter a case ID if useful.
-3. Select **Inventory only** for a quick review, or **Soft recovery** for automatic copying, validation and replay. Enable **Scan every file signature** for renamed files or unknown extensions. Click **Start**.
-4. Open **View report**. Each database gets a separate numbered directory. Use only derivatives with an appropriate verified result. Preserve the manifest, logs and hashes alongside your case. Recheck important records independently with a second tool.
+3. Leave **Operation** on **Inventory only**. Select **Known locations (root)** for a quick pass over a mounted Windows volume. Use **Common file types** for recursive scans of extracted folders or **Every file signature** to include renamed files and unusual extensions. Click **Scan**.
+4. Review the **Artifacts** dashboard. Select a row for a description, source path, profile association and parser suggestion. Check the ESE databases you want, then click **Recover checked**. Only rows marked **Ready** or **Clean header** are eligible. A clean database is verified and copied without replay.
+5. Open **View report**. Each run has a unique case directory. Keep both the initial inventory and the recovery report. Examine working copies in numbered folders and verify important records independently.
+
+To process every ESE file in one pass, select **Soft recovery** before scanning. Changing the source, log override, scope, snapshot setting or operation invalidates the checkbox selection. Checked recovery starts a fresh scan and compares each selected path and database identity. For live VSS this means a second point-in-time snapshot. An unchanged database identity does not guarantee unchanged contents.
 
 For example, a Search database may require generation 14 (0xE). Archived logs ending in B, C and D hold generations 11–13. EseTriage checks the actual header of MSS.log for generation 14, the binary log signature and the database page size. It will not substitute an unrelated edb.log or a reserved .jrs file.
 
@@ -20,11 +23,15 @@ For example, a Search database may require generation 14 (0xE). Archived logs en
 Use PowerShell or Command Prompt. These examples assume an evidence volume mounted as E: and a separate output volume D:.
 
 ```powershell
+.\EseTriage.exe scan --source E:\ --out D:\Cases --known
+.\EseTriage.exe recover --source E:\ --out D:\Cases --known --select Windows\System32\sru\SRUDB.dat --select Windows\SoftwareDistribution\DataStore\DataStore.edb
 .\EseTriage.exe scan --source E:\ --out D:\Cases --case INV-001 --deep
 .\EseTriage.exe recover --source "E:\ProgramData\Microsoft\Search\Data\Applications\Windows" --out D:\Cases --case INV-001
 .\EseTriage.exe recover --source E:\Extract\Windows.edb --logs E:\Extract\Logs --out D:\Cases
 .\EseTriage.exe --help
 ```
+
+Repeat `--select` to restrict soft recovery to exact ESE paths. Paths can be absolute or relative to the source. Missing selections are reported. Unselected files receive no engine operations or working copies. The CLI uses the paths supplied at invocation. GUI selections additionally check database identity against the preceding inventory.
 
 The source accepts a file, directory or drive root. A single file searches its sibling logs. A directory searches recursively. An explicit log override restricts the search to the immediate files in that folder. Do not include a trailing backslash **inside a quoted path** in Windows command lines. Use E:\ unquoted or "E:\.".
 
@@ -36,6 +43,35 @@ The source accepts a file, directory or drive root. A single file searches its s
 | 3 | Cancelled, partial results may exist |
 
 Stop or Ctrl+C requests a stop between operations. Let an engine operation finish. Do not forcibly terminate the program during live acquisition.
+
+## What the inventory covers
+
+| Candidate | Known location below the source root | Suggested review |
+| --- | --- | --- |
+| Windows Search | ProgramData/Microsoft/Search/Data/Applications/Windows | ESE or SQLite index properties and paths |
+| SRUM | Windows/System32/sru | Application resource and network counters |
+| BITS | ProgramData/Microsoft/Network/Downloader | Transfers and endpoint references |
+| Windows Update | Windows/SoftwareDistribution/DataStore and Logs | Update history and status |
+| User Access Logging | Windows/System32/LogFiles/Sum | Server usage and client references |
+| Security configuration | Windows/security/Database | Policy metadata |
+| WebCache, File History, notifications | Users/*/AppData/Local/Microsoft/Windows under their standard folders | Legacy history, backup catalogs, notifications |
+| Windows Timeline | Users/*/AppData/Local/ConnectedDevicesPlatform/* | Activity database |
+| Chrome, Edge and Firefox | Standard user profile directories | History and places databases |
+| File History on a backup volume | FileHistory/*/*/Configuration | Historical backup paths |
+
+Known-location mode checks standard directory patterns without crawling the rest of the volume. Redirected profiles, nonstandard layouts, older applications and inaccessible directories can be missed. Run a broader scan when completeness matters. The other two scopes recurse and recognize additional ESE and SQLite files outside the table. The program identifies database families by signatures and suggests artifact types by filename and path. Verify the schema. Parser recommendations are guidance only. No third-party parsers are bundled or launched.
+
+### Image version and profile context
+
+Select the drive root or an extracted Windows tree containing **Windows/System32/config/SOFTWARE**. EseTriage reads CurrentVersion and ProfileList from the offline hive without registering it, replaying hive logs or consulting the examiner's registry. The display uses ProductName and build metadata, correcting a Windows 10 product label for client builds 22000 and above. The original product string is retained in the manifest. Hive sequence mismatches are reported. A missing, unreadable or incomplete hive may leave the version unknown. The ESE header's recorded OS is separate from the detected image version.
+
+SID associations match the database's volume-relative profile path to one ProfileList entry. This is a path correlation. It cannot establish who performed an action, especially with relocated profiles or multiple volumes. Ambiguities leave the SID blank. Folder-only attribution is labeled separately.
+
+### SQLite and timeline scope
+
+SQLite detection uses the 16-byte file signature. WAL, SHM and rollback-journal sidecars are listed when present. SQLite inputs are never passed to esentutl, copied or repaired. Acquire the whole set independently for record-level analysis. A SQLite-only inventory can succeed. A recovery with no ESE results returns 2.
+
+**timeline.csv** combines source file creation and modification times, SQLite sidecar metadata and ESE header events such as attach, detach, last consistency, repair and matching log generation creation. It records provenance, file path, byte offset where applicable, profile, SID and case. UTC rows are chronological. ESE local times with unknown offsets form a separate ordered group with no assumed time zone. Source filesystem metadata can reflect copying or mounting. These are database and file events only. For browsing, execution, network or other user actions, parse the underlying records separately.
 
 ## Live Windows
 
@@ -51,6 +87,8 @@ VSS changes the live host. It creates a client-accessible shadow copy, temporari
 
 | Status | Interpretation |
 | --- | --- |
+| Detection only | SQLite signature. Review sidecars and use a compatible SQLite reader. |
+| Not selected / Changed | Outside the checked set or the ESE identity changed. No recovery performed. |
 | Ready / Clean header | Header inventory only. No engine validation, full-file hashing or copying. |
 | Already clean | Verified clean copy. No replay. |
 | Recovered | Soft recovery returned success. A fresh header check found Clean Shutdown, matching database identity and zero required generations. |
@@ -60,6 +98,7 @@ VSS changes the live host. It creates a client-accessible shadow copy, temporari
 
 Every run creates a unique ESE-* directory. Files may contain sensitive names, paths, host details and evidence. Restrict access. Nothing is uploaded by the tool.
 
+- **artifacts.csv** includes classification, parser suggestions, profile context, status and sidecars across both families. **timeline.csv** contains ordered source metadata events. See the scope above.
 - **report.html** is an offline examination summary. **databases.csv** lists individual outcomes. **hashes.csv** records SHA-256, size and timestamps of acquired inputs and final working hashes. A missing working log after replay is recorded separately.
 - **manifest.json** preserves header values, selected stream and file metadata. **activity.txt** summarizes processed items. **SHA256SUMS.txt** covers the reports and engine transcripts that exist at completion. These checksums are not digital signatures.
 - **0001/work/** contains the first working copy. **0001/engine.txt** records native commands, exit codes and output. Keep the whole case folder. Do not use it as the input for another attempt.
@@ -82,7 +121,7 @@ Use the GUI or specify a **single file** and the explicit CLI flag `--confirm AC
 
 ## Build and verification
 
-From Windows PowerShell in a trusted checkout, run `.\build.ps1` to build **bin/EseTriage.exe** and the checksum. No external packages are required. Use `.\build.ps1 -Test` for the synthetic tests. On a disposable elevated Windows test machine, add `-TestVss` to exercise snapshot creation and cleanup. Test fixtures are generated under the system temporary directory.
+From Windows PowerShell in a trusted checkout, run `.\build.ps1` to build **bin/EseTriage.exe** and the checksum. No external packages are required. Use `.\build.ps1 -Test` for the synthetic tests. On a disposable elevated Windows test machine, add `-TestVss` to exercise snapshot creation and cleanup and test the offline hive reader. This test creates a disposable synthetic HKCU branch, exports it with reg.exe and removes that branch. Test fixtures are generated under the system temporary directory.
 
 The Windows CI workflow compiles the source with the .NET Framework compiler, exercises the GUI, creates a synthetic 32 KiB-page ESE database with committed rows and multiple logs, exits without closing it normally, and checks native recovery, original digests and reopening a recovered record. It tests Windows Server runner builds. Validate against representative case data and the intended workstation before deployment.
 

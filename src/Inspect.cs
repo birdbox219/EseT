@@ -12,6 +12,7 @@ namespace EseTriage {
         public string Format, OS, State, Signature, DatabaseId;
         public uint Page, Min, Max, Repairs;
         public bool Valid;
+        internal byte[] TimeFields;
         internal static uint U(byte[] b, int n) { return BitConverter.ToUInt32(b,n); }
         internal static string Sig(byte[] b, int n) {
             string s = BitConverter.ToString(b,n,28).Replace("-","");
@@ -49,6 +50,8 @@ namespace EseTriage {
             for(int i=4;i<b.Length;i+=4) check^=U(b,i);
             long size=new FileInfo(path).Length;
             h.Valid=check==U(b,0) && size>=2*p && size%p==0 && h.DatabaseId!="";
+            // Keep time fields from the same verified page, even if a live source changes later.
+            if(h.Valid)h.TimeFields=b.Take(252).ToArray();
             return h;
         }
     }

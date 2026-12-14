@@ -131,6 +131,8 @@ class Tests {
         File.WriteAllText(Path.Combine(config,"SOFTWARE"),"truncated");
         var broken=ImageInfo.Inspect(evidence);
         Assert(broken.Windows=="Unknown" && broken.Note.Length>0,"malformed hive handled");
+        var one=new Job(new Options{Source=places,Output=dest,Mode="scan"},engine,s=>{});
+        Assert(one.Run()==0 && one.Findings.Single().Profile=="Lab" && one.Findings.Single().Sid=="","direct file retains folder context without guessing SID");
         Console.WriteLine(n+" checks passed");
         Directory.Delete(root,true);
     }
