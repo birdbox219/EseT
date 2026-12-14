@@ -76,7 +76,8 @@ td,th{padding:7px;text-align:left;border-top:1px solid #dde5ec}td{font:12px Cons
             }
             File.WriteAllText(Path.Combine(j.Root,"report.html"),b.Append("</main></html>").ToString(),new UTF8Encoding(false));
             using(var sums=new StreamWriter(Path.Combine(j.Root,"SHA256SUMS.txt"),false,Encoding.ASCII))
-                foreach(string f in new[]{"manifest.json","report.html","databases.csv","hashes.csv","activity.txt"}.Where(f=>File.Exists(Path.Combine(j.Root,f))))
+                foreach(string f in new[]{"manifest.json","report.html","databases.csv","hashes.csv","activity.txt"}
+                    .Concat(j.Results.Select(r=>Path.Combine(r.Work,"engine.txt"))).Where(f=>File.Exists(Path.Combine(j.Root,f))))
                     sums.WriteLine(Artifact.Hash(Path.Combine(j.Root,f))+"  "+f);
         }
     }

@@ -115,7 +115,7 @@ namespace EseTriage {
                 if(proc.ExitCode!=0) {
                     int code=proc.ExitCode;
                     var m=Regex.Match(body,@"(?<!\d)-\d{3,5}\s*\(JET_");
-                    if(m.Success) code=Int32.Parse(m.Value.Split(' ','(')[0]);
+                    if(m.Success) code=Int32.Parse(Regex.Match(m.Value,@"-\d+").Value);
                     throw new IOException("esentutl "+args+" failed ("+code+"). "+Explain(code));
                 }
             }
@@ -128,6 +128,11 @@ namespace EseTriage {
         public string Root="", StartUtc, EndUtc, SnapshotId="", Machine=Environment.MachineName, Host=Environment.OSVersion.VersionString;
         public string Version="1.0.0", EngineVersion;
         public bool Cancelled;
+        string snapshotRoot;
+        string Original(string path) {
+            if(String.IsNullOrEmpty(snapshotRoot) || String.IsNullOrEmpty(path) || !path.StartsWith(snapshotRoot,StringComparison.OrdinalIgnoreCase))return path;
+            return Path.GetPathRoot(Options.Source)+path.Substring(snapshotRoot.Length);
+        }
         public volatile bool Stop;
         internal IEngine Engine;
         internal Action<string> Say;
@@ -145,7 +150,7 @@ namespace EseTriage {
                 string source=Options.Source;
                 if(Options.Snapshot) {
                     Say("Creating a temporary VSS snapshot of the live volume...");
-                    snapshot=new Snapshot(); source=snapshot.Open(source); SnapshotId=snapshot.Id;
+                    snapshot=new Snapshot(); source=snapshot.Open(source); SnapshotId=snapshot.Id; snapshotRoot=Path.GetPathRoot(source);
                     Say("Snapshot "+SnapshotId+"  |  "+source);
                 }
                 Say("Examining file headers...");
@@ -164,6 +169,10 @@ namespace EseTriage {
             } catch(OperationCanceledException){Cancelled=true;Say("Stopped. Partial results retained.");}
               catch(Exception ex){Catalog.Issues.Add("Run failed: "+ex.Message);Say(ex.Message);}
             finally {
+                if(snapshotRoot!=null) {
+                    foreach(var l in Catalog.Logs)l.Path=Original(l.Path);
+                    for(int i=0;i<Catalog.Issues.Count;i++)Catalog.Issues[i]=Original(Catalog.Issues[i]);
+                }
                 if(snapshot!=null) try{snapshot.Dispose();}catch(Exception e){Catalog.Issues.Add("Snapshot cleanup: "+e.Message);Say(e.Message);}
                 EndUtc=Now();Reports.Save(this);
             }
@@ -174,6 +183,8 @@ namespace EseTriage {
         }
         void ProcessOne(Item x) {
             var h=x.Before;
+            if(Environment.OSVersion.Platform==PlatformID.Win32NT && Options.Mode!="scan" && Path.Combine(Root,x.Work,"work",Path.GetFileName(x.Source)).Length>=250)
+                throw new IOException("Working path too long for Windows ESE. Choose a shorter output path.");
             var plan=x.Stream=Plan.Match(h,Catalog.Logs,Path.GetDirectoryName(x.Source));
             Say(x.Work+"  |  "+x.Source+"  |  "+h.State+"  |  "+h.Page+" bytes  |  "+plan.Prefix+"  "+plan.Generations);
             if(Options.Mode=="scan") {
@@ -184,15 +195,16 @@ namespace EseTriage {
             string folder=Path.Combine(Root,x.Work,"work");
             Directory.CreateDirectory(folder);
             string file=Path.GetFileName(x.Source), copy=Path.Combine(folder,file);
+            Say("Hashing and verifying the database copy...");
             x.Files.Add(Artifact.Acquire(x.Source,folder));
             var hc=Header.Inspect(copy);
             if(hc==null || hc.State!=h.State || hc.DatabaseId!=h.DatabaseId || hc.Signature!=h.Signature ||
                 hc.Min!=h.Min || hc.Max!=h.Max || hc.Page!=h.Page || hc.Valid!=h.Valid)
                 throw new IOException("Header changed after discovery. Acquire a consistent snapshot.");
-            if(!h.Valid || (plan.Problem!="" && Options.Mode!="repair" && !(Options.Mode=="lossy"&&plan.AllowLossy))) {
+            if(!h.Valid || (h.State=="Clean Shutdown" && plan.Problem!="") || (plan.Problem!="" && Options.Mode!="repair" && !(Options.Mode=="lossy"&&plan.AllowLossy))) {
                 x.Status="Blocked";x.Note=plan.Problem;return;
             }
-            string quoted="\""+file+"\"";
+            string quoted="\".\\"+file+"\"";
             Engine.Run(folder,"/mh "+quoted);
             if(h.State=="Clean Shutdown") {
                 x.Status="Already clean";x.Note="Verified header. No replay or repair.";x.Passed=true;return;
@@ -240,6 +252,13 @@ namespace EseTriage {
                     a.SourceAfter=Artifact.Hash(a.Source);
                     if(a.SHA256!=a.SourceAfter) throw new IOException("Source changed. Reacquire from a snapshot.");
                 } catch(Exception e) {x.Status="Unverified";x.Note+=" "+e.Message;x.Passed=false;}
+            }
+            // Store the original volume path, since the temporary VSS mapping is removed.
+            x.Source=Original(x.Source);
+            foreach(var a in x.Files)a.Source=Original(a.Source);
+            if(x.Stream!=null) {
+                x.Stream.Folder=Original(x.Stream.Folder);
+                x.Stream.Checkpoint=Original(x.Stream.Checkpoint);
             }
             x.EndedUtc=Now();
         }

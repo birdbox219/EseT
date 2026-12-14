@@ -78,7 +78,10 @@ namespace EseTriage {
         public static Plan Match(Header db, IEnumerable<Log> all, string dbDir) {
             var p=new Plan();
             if(!db.Valid) { p.Problem="Invalid database header checksum, length, page size or signature. Reacquire a complete copy."; return p; }
-            if(db.State=="Clean Shutdown") return p;
+            if(db.State=="Clean Shutdown") {
+                if(db.Min!=0 || db.Max!=0) p.Problem="Inconsistent clean header with required logs. Review the database manually.";
+                return p;
+            }
             if(db.State!="Dirty Shutdown") {p.Problem="Unsupported shutdown state. Inspect with the originating ESE version.";return p;}
             if(db.Signature=="") {p.Problem="Database has no log signature.";return p;}
             var groups=all.Where(l=>l.Signature==db.Signature)
@@ -95,7 +98,7 @@ namespace EseTriage {
             p.Generations=String.Join(", ",p.Logs.Select(l=>l.Generation+(l.Current?" (current)":"")));
             foreach(string ext in new[]{".chk",".jcp"}) {
                 string cp=Path.Combine(p.Folder,p.Prefix+ext);
-                if(!File.Exists(cp)) continue;
+                if(!File.Exists(cp) || (File.GetAttributes(cp)&FileAttributes.ReparsePoint)!=0) continue;
                 byte[] c=Header.Read(cp,48,false);
                 if(c!=null && Header.Sig(c,20)==db.Signature) {p.Checkpoint=cp;break;}
             }
@@ -153,8 +156,13 @@ namespace EseTriage {
                             if(!single && !deep && !extensions.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
                             var h=Header.Inspect(f);
                             if(h!=null) {Databases.Add(f,h);status("Found "+f+"  |  "+h.State);}
-                            else if(single || Path.GetExtension(f).Equals(".edb",StringComparison.OrdinalIgnoreCase))
-                                Issues.Add(f+"  |  No recognizable ESE database header. Check format, truncation or a SQLite index.");
+                            else if(single || Path.GetExtension(f).Equals(".edb",StringComparison.OrdinalIgnoreCase)
+                                || Path.GetFileName(f).Equals("Windows.db",StringComparison.OrdinalIgnoreCase))
+                                {
+                                var preamble=Header.Read(f,16,false);
+                                bool sqlite=preamble!=null && Encoding.ASCII.GetString(preamble)=="SQLite format 3\0";
+                                Issues.Add(f+(sqlite?"  |  SQLite database. Use a SQLite forensic reader with its WAL and SHM files.":"  |  No recognizable ESE database header. Check format or truncation."));
+                            }
                         } catch(Exception ex) { Issues.Add(f+"  |  "+ex.Message); }
                     }
                 } catch(OperationCanceledException) {throw;}

@@ -32,7 +32,11 @@ try {
     Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui'))
     if ($TestVss) {
         Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',(Join-Path $dir 'vss'),'--vss')
-        Write-Host 'PASS live VSS acquisition and replay'
+        $manifestPath = (Get-ChildItem (Join-Path $dir 'vss') -Recurse -Filter manifest.json).FullName
+        $snap = Get-Content -Raw $manifestPath | ConvertFrom-Json
+        if (!$snap.SnapshotId -or $snap.Results[0].Source -ne (Join-Path $src 'Test.edb')) { throw 'VSS source mapping incorrect' }
+        if (Get-CimInstance Win32_ShadowCopy | Where-Object ID -eq $snap.SnapshotId) { throw 'VSS was not cleaned up' }
+        Write-Host 'PASS live VSS acquisition, replay, path mapping and snapshot removal'
     }
     Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',$out,'--case','Native ESE integration')
     if ($before -ne (Get-Digests)) { throw 'Evidence changed' }

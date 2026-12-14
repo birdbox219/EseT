@@ -76,6 +76,22 @@ class Tests {
         Assert(cat.Databases.Count==2,"extension-independent scan");
         var corrupt=File.ReadAllBytes(db);corrupt[0]^=4;File.WriteAllBytes(db,corrupt);
         Assert(!Header.Inspect(db).Valid,"bad checksum");
+        string sqlite=Path.Combine(src,"Windows.db");
+        File.WriteAllBytes(sqlite,System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0"));
+        var inspect=new Catalog();inspect.Scan(sqlite,false,false,true,s=>{},()=>false);
+        Assert(inspect.Databases.Count==0 && inspect.Issues.Single().Contains("SQLite"),"SQLite index excluded");
+        var wrongName=MakeLog(Path.Combine(src,"V010000D.log"),14,55);
+        Assert(Plan.Match(header,new[]{wrongName},src).Problem.Contains("mismatch"),"misnamed archive");
+        var stream=MakeLog(Path.Combine(src,"V01.jtx"),14,55);
+        Assert(Plan.Match(header,new[]{stream},src).Problem=="","JTX current file");
+        Assert(Plan.Match(header,new[]{stream,l},src).Problem.Contains("Multiple"),"ambiguous stream");
+        stream.Page=4096;
+        Assert(Plan.Match(header,new[]{stream},src).Problem.Contains("mismatch"),"page size mismatch");
+        string cp=Path.Combine(src,"MSS.chk");
+        var bytes=new byte[8192];U(bytes,20,73);File.WriteAllBytes(cp,bytes);
+        Assert(Plan.Match(header,new[]{l},src).Checkpoint=="","unrelated checkpoint excluded");
+        U(bytes,20,55);File.WriteAllBytes(cp,bytes);
+        Assert(Plan.Match(header,new[]{l},src).Checkpoint==cp,"matching checkpoint");
         Console.WriteLine(n+" checks passed");
         Directory.Delete(root,true);
     }
