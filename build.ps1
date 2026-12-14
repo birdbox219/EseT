@@ -31,6 +31,7 @@ function Get-Digests {
     (Get-ChildItem $src -File | Sort-Object Name | ForEach-Object { $_.Name + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join ','
 }
 try {
+    & .\tests\Security.ps1 -Root $dir
     Invoke-Checked '.\bin\Native.exe' @($src)
     Get-ChildItem $src
     $before=Get-Digests
