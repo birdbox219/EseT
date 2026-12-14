@@ -115,7 +115,7 @@ namespace EseTriage {
             grid=new ListView{View=View.Details,FullRowSelect=true,HideSelection=false,CheckBoxes=true,MultiSelect=false,
                 ShowItemToolTips=true,BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f)};
             grid.Columns.Add("Artifact",176);grid.Columns.Add("Format",73);grid.Columns.Add("Result",128);
-            grid.Columns.Add("Profile",100);grid.Columns.Add("File",172);grid.Columns.Add("State",145);grid.Columns.Add("SID",300);grid.Columns.Add("Source",650);
+            grid.Columns.Add("Profile",100);grid.Columns.Add("File",172);grid.Columns.Add("Original state",145);grid.Columns.Add("SID",300);grid.Columns.Add("Source",650);
             detail=new TextBox{BorderStyle=BorderStyle.None,Multiline=true,ReadOnly=true,Dock=DockStyle.Bottom,Height=52,
                 ScrollBars=ScrollBars.Vertical,BackColor=Color.White,ForeColor=Gray,Font=new Font("Segoe UI",9.3f),
                 Text="Select a row to see its source path, forensic description and suggested parser."};
@@ -172,19 +172,22 @@ namespace EseTriage {
             chosen.Text="Recover checked"+(count>0?" ("+count+")":"");
         }
         void Display(Finding f) {
-            if(InvokeRequired){BeginInvoke(new Action<Finding>(Display),f);return;}
+
             if(f.Family=="ESE")eseCount++;else sqliteCount++;
             if(f.Eligible)readyCount++;
             bool recovered=f.Status=="Recovered"||f.Status=="Already clean";
             if(recovered)recoveredCount++;
             bool warning=!f.Eligible && !recovered && f.Family=="ESE" && f.Status!="Not selected";
             if(warning)reviewCount++;
-            var row=new ListViewItem(new[]{f.Kind,f.Family,f.Status,f.Profile,Path.GetFileName(f.Source),f.State,f.Sid,f.Source});
-            row.Tag=f;row.ToolTipText=f.Source+Environment.NewLine+f.Detail;
-            row.ForeColor=warning?Color.Maroon:f.Eligible||recovered?Green:Gray;
-            grid.Items.Add(row);
             counts.Text=String.Format("ESE   {0}        SQLite   {1}        Ready   {2}        Verified clean   {3}        Review   {4}",
                 eseCount,sqliteCount,readyCount,recoveredCount,reviewCount);
+        }
+        void AddRow(Finding f) {
+            var row=new ListViewItem(new[]{f.Kind,f.Family,f.Status,f.Profile,Path.GetFileName(f.Source),f.State,f.Sid,f.Source});
+            row.Tag=f;row.ToolTipText=f.Source+Environment.NewLine+f.Detail;
+            row.ForeColor=f.Eligible||f.Status=="Recovered"||f.Status=="Already clean"?Green:
+                f.Family=="SQLite"||f.Status=="Not selected"?Gray:Color.Maroon;
+            grid.Items.Add(row);
         }
         async void Begin(bool selected) {
             var opts=new Options{Source=source.Text.Trim().Trim('"'),Output=output.Text.Trim().Trim('"'),Logs=logs.Text.Trim().Trim('"'),
@@ -213,8 +216,14 @@ namespace EseTriage {
             state.Text="Working…";activity.Clear();bar.Style=ProgressBarStyle.Marquee;
             try {
                 active=new Job(opts,new Engine(),LogLine);
-                active.OnFinding=Display;
+                active.OnFinding=f=>Invoke(new Action<Finding>(Display),f);
                 int code=await Task.Run(()=>active.Run());
+                // Bind one completed result set on the UI thread before enabling selection.
+                grid.BeginUpdate();
+                try {
+                    grid.Items.Clear();
+                    foreach(var f in active.Findings)AddRow(f);
+                } finally {grid.EndUpdate();}
                 image.Text="IMAGE OS   /   "+active.Image.Windows;
                 selectable=opts.Mode=="scan" && code!=3;
                 if(grid.Items.Count>0){tabs.SelectedIndex=0;grid.Items[0].Selected=true;}
@@ -224,9 +233,9 @@ namespace EseTriage {
             } catch(Exception ex){state.Text="Could not complete";LogLine(ex.Message);}
             finally {
                 last=active==null?"":active.Root;active=null;
-                inputs.Enabled=start.Enabled=true;stop.Enabled=false;RefreshSelection();
+                inputs.Enabled=true;stop.Enabled=false;RefreshSelection();
                 folder.Enabled=Directory.Exists(last);report.Enabled=folder.Enabled && File.Exists(Path.Combine(last,"report.html"));
-                bar.Style=ProgressBarStyle.Blocks;bar.Value=0;
+                bar.Style=ProgressBarStyle.Blocks;bar.Value=0;start.Enabled=true;
             }
         }
     }

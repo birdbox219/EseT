@@ -35,7 +35,9 @@ class Gui {
                 }
                 Console.WriteLine(Get<TextBox>("activity").Text);
                 if(!Get<Button>("report").Enabled || rows.Items.Count!=1 || ((Finding)rows.Items[0].Tag).Status!="Recovered")
-                    throw new Exception("Selected native recovery failed");
+                    throw new Exception("Selected native recovery failed. Rows "+rows.Items.Count+" status "+
+                        (rows.Items.Count==0?"missing":((Finding)rows.Items[0].Tag).Status)+" report "+
+                        Get<Button>("report").Enabled+" state "+Get<Label>("state").Text);
                 Console.WriteLine("PASS checked GUI soft recovery");
             }
             window.Close();
