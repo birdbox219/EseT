@@ -36,6 +36,18 @@ try {
     $before=Get-Digests
     if ((Get-ChildItem $src -File -Filter 'MSS*.log' | Measure-Object).Count -lt 2) { throw 'Log rollover missing' }
     Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui'),'recover')
+    Invoke-Checked '.\bin\Gui.exe' @($src,(Join-Path $dir 'gui-analysis'),'analyze')
+    $raw = Join-Path $dir 'no-replay'
+    & .\bin\EseTriage.exe parse --source $src --out $raw
+    if ($LASTEXITCODE -ne 2) { throw 'Expected dirty input to require review' }
+    $rawReport = Get-Content -Raw (Get-ChildItem $raw -Recurse -Filter manifest.json).FullName | ConvertFrom-Json
+    $rawCopy = $rawReport.Results[0]
+    if ($rawCopy.Status -ne 'Read-only copy' -or $rawCopy.After.State -ne 'Dirty Shutdown' -or
+        $rawCopy.Files.Count -ne 1 -or $rawCopy.Files[0].SHA256 -ne $rawCopy.Files[0].WorkAfter -or
+        $rawReport.Analyses[0].Status -eq 'Parsed' -or (Get-ChildItem $raw -Recurse -Filter engine.txt)) {
+        throw 'Dirty no-replay verification failed'
+    }
+    Write-Host 'PASS dirty ESE parsing preserves the database and requires review without invoking esentutl'
     if ($TestVss) {
         & .\tests\Image.ps1 -Root $dir
         Invoke-Checked '.\bin\EseTriage.exe' @('recover','--source',$src,'--out',(Join-Path $dir 'vss'),'--vss')

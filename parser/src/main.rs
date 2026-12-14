@@ -133,9 +133,20 @@ impl Export {
     fn finish(mut self) -> Result<()> {
         self.events.file.flush()?;
         let mut count = 0;
+        if !self
+            .sheets
+            .iter()
+            .any(|(name, csv)| name != "Schema" && csv.count > 0)
+        {
+            self.warn(
+                "No data rows exported. The database may be empty or use an unsupported schema.",
+            )?;
+        }
         for (name, csv) in &mut self.sheets {
             csv.file.flush()?;
-            count += csv.count;
+            if name != "Schema" {
+                count += csv.count;
+            }
             writeln!(self.summary, "{name}.csv  {} rows", csv.count)?;
         }
         writeln!(

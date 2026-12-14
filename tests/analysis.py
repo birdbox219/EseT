@@ -80,6 +80,12 @@ with tempfile.TemporaryDirectory() as temp:
     case = execute(src, "--select", "data.db", expected=2)
     assert read(case / "analysis.csv")[0]["Status"] == "Blocked"
     assert not list(case.glob("*/parsed"))
+    empty = sqlite3.connect(src / "empty.db")
+    empty.execute("CREATE TABLE sample(id INTEGER PRIMARY KEY)")
+    empty.close()
+    case = execute(src, "--select", "empty.db", expected=2)
+    review, = read(case / "analysis.csv")
+    assert review["Status"] == "Review" and review["Rows"] == "0"
     (src / "broken.db").write_bytes(b"SQLite format 3\x00")
     case = execute(src, "--select", "broken.db", expected=2)
     assert read(case / "analysis.csv")[0]["Status"] == "Failed"

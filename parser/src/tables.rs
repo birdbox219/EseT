@@ -129,7 +129,9 @@ pub fn export(bytes: &[u8], wal: &[u8], sql: bool, kind: &str, out: &mut Export)
                         .get(t, "Date")
                         .and_then(|v| v.as_f64())
                         .filter(|n| n.is_finite() && *n > 0.0)
-                        .map(Ts::from_ole_date);
+                        .map(Ts::from_ole_date)
+                        .filter(|t| t.year_within(1990, 2200))
+                        .and_then(|t| t.ticks().map(|n| Ts::from_local_ticks(n, t.precision())));
                     let title = row.get(t, "Title").map(ese_text).unwrap_or_default();
                     out.event(ts, "Windows Update operation", &name, &title)?;
                 }
